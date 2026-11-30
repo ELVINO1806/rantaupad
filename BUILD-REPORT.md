@@ -77,3 +77,40 @@ LaunchCreated events in last 2000 blocks: 21
 ## Limitations
 
 See README.md "Limitations" — V3/V4 SDK split, partial runtime pinning in SDK 0.3.9, WETH settlement honesty, public-RPC latency, ~666 kB JS chunk, no migration execution button, screenshot is a placeholder file until the site is deployed.
+
+---
+
+## v2 — Token images, launch card grid, creator tools, OG share card
+
+Date: 2026-11-30 (Asia/Jakarta) · Source commit (main): `cd19a0e` · Pages commit (gh-pages): `51c1ade`
+
+### Build
+```
+> rantaupad@0.0.0 build
+> tsc -b && vite build
+vite v8.4.0 building client environment for production...
+✓ 454 modules transformed.
+dist/index.html                   2.02 kB │ gzip:   0.64 kB
+dist/assets/index-BxV3fcWi.css   11.22 kB │ gzip:   3.10 kB
+dist/assets/ccip-PMw7cCaJ.js      4.39 kB │ gzip:   1.94 kB
+dist/assets/index-BGna1-Yx.js   685.37 kB │ gzip: 201.85 kB
+✓ built (chunk-size warning only, same as v1)
+npm run lint: 0 errors (4 warnings, incl. pre-existing effect patterns)
+```
+
+### What shipped
+- **Hero + ticker + stats:** big RantauPad hero ("Launch a market, not just a token"), live stats (latest block, launches in latest scan, configs registered, V4 verification), a RANTAU proof-launch card, and a scrolling LaunchCreated activity ticker fed by the existing scan (no extra RPC).
+- **Launch card grid:** artwork, name/symbol, short token/curve/creator addresses, Config ID, per-card graduation progress bar (lightweight 3-value pool read), **Fresh** badge for launches < 30 min old (from the launch block's on-chain timestamp), Trade button → Curve Inspector.
+- **Token images:** resolution order `creatorMetadataURI(curve)` on the V4 factory → `LaunchCreated` metadataURI; https / ipfs:// (public gateway) / `data:application/json` all supported, `image` field may be https or ipfs; per-token cache; deterministic generated-avatar fallback (address-hash gradient + initials). Verified live from Node before building: factory `creatorMetadataURI(RANTAU curve)` = "" (empty until the creator sets it), `curveForToken`/`tokenForCurve` round-trip the RANTAU pair correctly.
+- **Create Token image flow:** Token image URL + live preview + optional description; metadata JSON `{name, symbol, description, image}` in two modes — Data URI (base64 `data:application/json`, default when an image is set; UI states honestly that the JSON is embedded while the image file stays at its URL) or Manual URI. The chosen URI feeds both the predicted-launch plan and the signed `createLaunch`.
+- **Creator Tools:** token (or curve) address → factory pair resolution → creator + current URI display → wallet-signed `setCreatorMetadataURI(curve, uri)` on the factory, with explicit non-creator/revert guidance. Special RANTAU card appears only when the connected wallet is RANTAU's creator, with a one-click "Set RANTAU image metadata" button pre-filled with the site-hosted metadata URI. **No transaction was sent during this build** — the button is prepared for the user to execute.
+- **RANTAU assets:** original `public/tokens/rtu.svg` logo (gold R + perahu rantau + waves on dark emerald) and `public/metadata/rtu.json` pointing at it; Proof section gained permanent RANTAU token/curve/creator/launch-tx/metadata/image links plus a 3-step **Reviewer guide** (mirrored in README).
+- **OG / Twitter:** complete og: + twitter:card `summary_large_image` tags in `index.html`, share image `public/og.png` (1200×630, also as `public/og.svg`).
+
+### Deploy + live verification
+- Same path as v1 (automation token has no `workflow` scope): `main` pushed (rebased over two net-zero test commits left by the v1 deploy, `f8f30fe`/`76b94e5`), production `dist/` published to `gh-pages`.
+- Live checks against https://elvino1806.github.io/rantaupad/ (direct HTTP, after Pages built):
+  - `/` → 200, v2 bundle `assets/index-BGna1-Yx.js`, og:image tags present in HTML.
+  - `tokens/rtu.svg` → 200 (1,940 B) · `metadata/rtu.json` → 200 (219 B, exact expected JSON) · `og.png` → 200 (55,600 B) · `og.svg` → 200 · CSS/JS assets → 200.
+  - Live JS bundle contains the v2 markers: "Set RANTAU image metadata", "Reviewer guide", "Creator tools", "Live launches", "Fresh".
+  - Note: the text-fetch cache initially still served the v1 page copy; the direct HTTP checks above are the authoritative verification.
