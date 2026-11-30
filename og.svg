@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="RantauPad — Launch a market, not just a token">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0e2f22"/>
+      <stop offset="0.55" stop-color="#071711"/>
+      <stop offset="1" stop-color="#030a07"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3d67b"/>
+      <stop offset="0.5" stop-color="#d4af37"/>
+      <stop offset="1" stop-color="#9a7a1e"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="1060" cy="70" r="280" fill="#10b981" opacity="0.12"/>
+  <circle cx="90" cy="610" r="240" fill="#d4af37" opacity="0.08"/>
+
+  <g transform="translate(72,92)">
+    <rect width="168" height="168" rx="38" fill="#0d2b1f" stroke="#d4af37" stroke-opacity="0.55" stroke-width="3"/>
+    <path d="M84 26 L84 76 L118 76 Z" fill="url(#gold)"/>
+    <path d="M78 40 L78 76 L50 76 Z" fill="#10b981"/>
+    <path d="M44 84 Q84 100 124 84 L116 100 Q84 112 52 100 Z" fill="url(#gold)"/>
+    <text x="84" y="152" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="900" fill="url(#gold)">R</text>
+  </g>
+
+  <text x="276" y="178" font-family="Arial, Helvetica, sans-serif" font-size="92" font-weight="900" fill="#e8f0ea" letter-spacing="-1">Rantau<tspan fill="#d4af37">Pad</tspan></text>
+  <text x="280" y="232" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="700" fill="#10b981" letter-spacing="4">LAUNCHPAD ON GIWA SEPOLIA</text>
+
+  <text x="74" y="386" font-family="Arial, Helvetica, sans-serif" font-size="64" font-weight="900" fill="#e8f0ea">Launch a market,</text>
+  <text x="74" y="458" font-family="Arial, Helvetica, sans-serif" font-size="64" font-weight="900" fill="#e8f0ea">not just a <tspan fill="#d4af37">token.</tspan></text>
+  <text x="74" y="516" font-family="Arial, Helvetica, sans-serif" font-size="30" fill="#9db3a4">Built with the Ammora SDK 0.3.9 · Token images · Graduation meter · Creator tools</text>
+
+  <path d="M0 566 Q150 534 300 566 T600 566 T900 566 T1200 566 L1200 630 L0 630 Z" fill="url(#sea)" opacity="0.85"/>
+  <path d="M0 566 Q150 534 300 566 T600 566 T900 566 T1200 566" fill="none" stroke="#f3d67b" stroke-width="5"/>
+</svg>
