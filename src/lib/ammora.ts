@@ -47,6 +47,7 @@ export const RANTAU = {
   token: '0x065Cb02B6D3Ea8cb77a1aC201709B56DaBb60DD3' as Address,
   curve: '0xcBeB6A0D5ab4E09d6880c10f0C7362e8AA3B8C89' as Address,
   creator: '0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2' as Address,
+  launchBlock: 42664943n,
   launchTx: '0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f' as Hex,
   metadataURI: `${SITE_URL}/metadata/rtu.json`,
   imageURI: `${SITE_URL}/tokens/rtu.png`,
@@ -231,6 +232,8 @@ export interface Launch {
   timestamp?: bigint;
   imageUrl?: string;
   graduation?: Graduation;
+  /** RantauPad's own proof launch — pinned to the top of the grid. */
+  pinned?: boolean;
 }
 
 const launchCreatedEvent = parseAbiItem(
@@ -259,6 +262,35 @@ export async function fetchLatestLaunches(maxLaunches = 12, maxChunks = 6): Prom
   }
   out.sort((a, b) => (a.blockNumber < b.blockNumber ? 1 : -1));
   return out.slice(0, maxLaunches);
+}
+
+/**
+ * Targeted fetch of the RantauPad proof launch (RANTAU) for when the launch
+ * flood pushes it out of the backwards scan window: resolve the pair on the
+ * factory, then read the LaunchCreated log of its one known launch block.
+ * Two paced reads total — never a rescan. Returns null on any failure so the
+ * grid simply renders without the pin.
+ */
+export async function fetchPinnedLaunch(): Promise<Launch | null> {
+  try {
+    const pair = await resolveTokenCurvePair(RANTAU.token);
+    const logs = await publicClient.getLogs({
+      address: FACTORY, event: launchCreatedEvent, args: { token: RANTAU.token },
+      fromBlock: RANTAU.launchBlock, toBlock: RANTAU.launchBlock,
+    });
+    const log = logs.find((l) => l.args.curve?.toLowerCase() === pair.curve.toLowerCase()) ?? logs[0];
+    if (!log) return null;
+    return {
+      token: pair.token, curve: pair.curve, creator: log.args.creator!,
+      configId: log.args.configId!, configHash: log.args.configHash!,
+      metadataURI: log.args.metadataURI ?? '',
+      blockNumber: log.blockNumber!, txHash: log.transactionHash!,
+      name: RANTAU.name, symbol: RANTAU.symbol,
+      pinned: true,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function loadTokenMeta(token: Address): Promise<{ name: string; symbol: string; decimals: number }> {

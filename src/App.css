@@ -153,6 +153,16 @@ a.btn { text-decoration: none; }
   flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
   background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.55);
 }
+.token-card-badges { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; flex: none; }
+.proof-badge {
+  flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  background: rgba(212, 175, 55, 0.16); color: var(--gold); border: 1px solid rgba(212, 175, 55, 0.6);
+}
+.token-card.pinned { border-color: rgba(212, 175, 55, 0.75); box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.35), 0 10px 24px rgba(0, 0, 0, 0.3); }
+.feed-label { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.live-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); animation: live-pulse 2s ease-out infinite; flex: none; }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); } 70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 .token-progress { display: flex; flex-direction: column; gap: 6px; background: rgba(7, 17, 11, 0.55); border: 1px solid #223628; border-radius: 12px; padding: 10px 12px; }
 .meter.slim { height: 9px; margin: 2px 0; }
 .meter .fill.loading { background: linear-gradient(90deg, #2a4231, #3c5c46); animation: pulse-bar 1.4s ease-in-out infinite alternate; }

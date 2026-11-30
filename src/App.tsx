@@ -4,7 +4,7 @@ import {
   BLOCKED_CONFIG, CHAIN_ID, EXPLORER, FACTORY, RANTAU, SDK_VERSION, WETH, ZERO,
   ammoraLaunchFactoryV4Abi, ammoraLaunchPoolV4Abi, erc20Abi,
   explorerAddr, explorerTx, fmtUnits, graduationOf, loadBlockTimestamp, loadConfig, loadCreatorMetadataURI, loadCurveState,
-  loadCachedDeploymentStatus, loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, predictLaunch, quoteCurve, readAllowance,
+  loadCachedDeploymentStatus, loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, fetchPinnedLaunch, predictLaunch, quoteCurve, readAllowance,
   rememberDeploymentStatus, resolveTokenCurvePair,
   shortAddr, type CurveState, type DeploymentStatus, type Launch, type LaunchConfig,
 } from './lib/ammora';
@@ -65,12 +65,29 @@ export default function App() {
     setLoadingLaunches(true); setLaunchErr('');
     try {
       const list = await fetchLatestLaunches(12, 6);
-      setLaunches(list);
+      // Pin the RantauPad proof launch (RANTAU): the Config #114 bot flood
+      // can push it thousands of blocks out of the scan window, so when it is
+      // not in the scan it is fetched with two targeted reads and merged in.
+      const inScan = list.findIndex((l) => l.token.toLowerCase() === RANTAU.token.toLowerCase());
+      let merged = list;
+      if (inScan >= 0) {
+        merged = list.map((l, i) => (i === inScan ? { ...l, pinned: true } : l));
+      } else {
+        const pinnedLaunch = await fetchPinnedLaunch();
+        if (pinnedLaunch) merged = [pinnedLaunch, ...list];
+      }
+      setLaunches(merged);
       // Enrich one launch at a time — every read is paced by the RPC queue,
       // and firing all cards at once is what tripped the rate limit in v2.
+      // Priority order: the pinned proof launch first, then the 6 newest
+      // cards, then the rest of the grid.
       // Token artwork is NOT resolved here: each card resolves its image
-      // lazily when it scrolls into view (see TokenAvatar).
-      for (const l of list) {
+      // lazily when it scrolls into view (see TokenAvatar), except the
+      // pinned + top cards, which resolve eagerly.
+      const pinnedItem = merged.find((l) => l.pinned);
+      const rest = merged.filter((l) => !l.pinned);
+      const enrichOrder = [...(pinnedItem ? [pinnedItem] : []), ...rest.slice(0, 6), ...rest.slice(6)];
+      for (const l of enrichOrder) {
         const patch = (partial: Partial<Launch>) =>
           setLaunches((prev) => prev.map((p) => (p.token === l.token ? { ...p, ...partial } : p)));
         try { const m = await loadTokenMeta(l.token); patch({ name: m.name, symbol: m.symbol }); } catch { /* keep scanning */ }
@@ -94,7 +111,8 @@ export default function App() {
       ? launches.filter((l) => [l.token, l.curve, l.creator, l.configId.toString(), l.name ?? '', l.symbol ?? ''].some((v) => v.toLowerCase().includes(q)))
       : [...launches];
     base.sort((a, b) => (sortAsc ? (a.blockNumber < b.blockNumber ? -1 : 1) : a.blockNumber < b.blockNumber ? 1 : -1));
-    return base;
+    // The pinned proof launch always leads the grid, whatever the sort order.
+    return [...base.filter((l) => l.pinned), ...base.filter((l) => !l.pinned)];
   }, [launches, search, sortAsc]);
 
   return (
@@ -134,7 +152,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2.1 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v2.2 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -223,9 +241,15 @@ export default function App() {
             raw={launchErr}
           />
         )}
+        {launches.length > 0 && (
+          <p className="feed-label">
+            <span className="live-dot" aria-hidden="true" />
+            {launches.length} launches in the current scan window · Live feed — new launches appear automatically
+          </p>
+        )}
         <div className="token-grid">
-          {filtered.map((l) => (
-            <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} />
+          {filtered.map((l, i) => (
+            <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} priority={l.pinned === true || i < 6} />
           ))}
           {!loadingLaunches && filtered.length === 0 && <p className="muted">No launches found in the scanned range.</p>}
           {loadingLaunches && filtered.length === 0 && <p className="muted">Scanning the factory for launches…</p>}
@@ -302,17 +326,25 @@ function KV({ k, v, link }: { k: string; v: string; link?: string }) {
 
 /* ---------------- Launch cards: artwork, freshness, graduation ---------------- */
 
-function TokenAvatar({ launch, size = 64 }: { launch: Launch; size?: number }) {
+function TokenAvatar({ launch, size = 64, eager = false }: { launch: Launch; size?: number; eager?: boolean }) {
   const [broken, setBroken] = useState(false);
   const [lazyUrl, setLazyUrl] = useState<string | undefined>(undefined);
   const holderRef = useRef<HTMLSpanElement>(null);
   const imageUrl = launch.imageUrl ?? lazyUrl;
   useEffect(() => { setBroken(false); }, [imageUrl, launch.token]);
+  // Priority artwork (pinned proof launch + top cards): resolve immediately
+  // instead of waiting for the card to scroll into view.
+  useEffect(() => {
+    if (!eager || launch.imageUrl || lazyUrl) return;
+    let cancelled = false;
+    resolveLaunchImage(launch).then((u) => { if (!cancelled) setLazyUrl(u); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [eager, launch, launch.imageUrl, lazyUrl]);
   // Lazy artwork: the on-chain metadata lookup (an RPC read plus a fetch)
   // only runs when this card is about to be seen, not for the whole grid
   // up front — that burst is what tripped the public RPC rate limit in v2.
   useEffect(() => {
-    if (launch.imageUrl || lazyUrl) return;
+    if (eager || launch.imageUrl || lazyUrl) return;
     const el = holderRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       resolveLaunchImage(launch).then(setLazyUrl).catch(() => undefined);
@@ -327,7 +359,7 @@ function TokenAvatar({ launch, size = 64 }: { launch: Launch; size?: number }) {
     }, { rootMargin: '240px' });
     io.observe(el);
     return () => { cancelled = true; io.disconnect(); };
-  }, [launch, launch.imageUrl, lazyUrl]);
+  }, [eager, launch, launch.imageUrl, lazyUrl]);
   const avatar = avatarFor(launch.token, launch.name, launch.symbol);
   return (
     <span ref={holderRef} className="token-art-holder" style={{ width: size, height: size }}>
@@ -359,7 +391,7 @@ function timeAgo(timestamp?: bigint): string {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-function LaunchCard({ launch, selected, onSelect }: { launch: Launch; selected: boolean; onSelect: (curve: string) => void }) {
+function LaunchCard({ launch, selected, onSelect, priority = false }: { launch: Launch; selected: boolean; onSelect: (curve: string) => void; priority?: boolean }) {
   const grad = launch.graduation;
   const fresh = launch.timestamp ? Math.floor(Date.now() / 1000) - Number(launch.timestamp) < 1800 : false;
   const pct = grad?.usesQuoteThreshold ? Math.min(100, Number(grad.progressBps) / 100) : grad?.state === 'Migrated' ? 100 : 0;
@@ -369,7 +401,7 @@ function LaunchCard({ launch, selected, onSelect }: { launch: Launch; selected: 
   };
   return (
     <article
-      className={`token-card ${selected ? 'sel' : ''}`}
+      className={`token-card ${selected ? 'sel' : ''}${launch.pinned ? ' pinned' : ''}`}
       onClick={() => onSelect(launch.curve)}
       onKeyDown={(e) => { if (e.key === 'Enter') onSelect(launch.curve); }}
       tabIndex={0}
@@ -377,13 +409,18 @@ function LaunchCard({ launch, selected, onSelect }: { launch: Launch; selected: 
       aria-label={`Inspect ${launch.name ?? launch.token}`}
     >
       <div className="token-card-head">
-        <TokenAvatar launch={launch} />
+        <TokenAvatar launch={launch} eager={priority} />
         <div className="token-card-title">
           <strong>{launch.name ?? 'Loading…'}{launch.symbol ? <span className="gold-text"> {launch.symbol}</span> : ''}</strong>
           <span className="muted mono">{shortAddr(launch.token)}</span>
           <span className="muted">Config #{launch.configId.toString()} · block {launch.blockNumber.toString()}{launch.timestamp ? ` · ${timeAgo(launch.timestamp)}` : ''}</span>
         </div>
-        {fresh && <span className="fresh-badge">Fresh</span>}
+        {(launch.pinned || fresh) && (
+          <div className="token-card-badges">
+            {launch.pinned && <span className="proof-badge">Proof launch</span>}
+            {fresh && <span className="fresh-badge">Fresh</span>}
+          </div>
+        )}
       </div>
       <div className="token-progress">
         <div className="row-between">
