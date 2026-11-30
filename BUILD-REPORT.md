@@ -198,3 +198,24 @@ Di kartu terpin RANTAU, nama dan simbol pecah per dua huruf secara vertikal ("RA
 ### Build + deploy + verifikasi live (v2.3)
 - Commit kode main: `c400e51` · Deploy gh-pages: `c666655`. Jalur sama: build lokal, `dist/` ke branch `gh-pages` (`.nojekyll` dipertahankan), tanpa file workflow.
 - Bukti live (HTTP langsung, sesudah Pages built): `/` memuat bundle v2.3 `assets/index-BdALUQ3k.js` (687.023 byte tersaji, sama persis dengan build lokal); bundle mengandung penanda "RantauPad v2.3" dan "token-metaline"; CSS live `index-BW4nvtIO.css` mengandung kelas baru `token-metaline-time`.
+
+## v2.4 — Perbaikan grid Latest Launches "bolong" + render scan segera
+
+Date: 2026-11-30 (Asia/Jakarta)
+
+### Masalah (screenshot user 11:42 WIB)
+Grid Latest Launches tampak "bolong": satu baris hanya berisi 1 kartu (Pulse 2861) dan sisa barisnya ruang kosong besar. Akar masalah terverifikasi (bukan dugaan): total kartu 13 (12 hasil scan + 1 pin RANTAU) pada grid `repeat(auto-fill, minmax(252px, 1fr))` berisi 4 kolom → baris terakhir hanya 1 kartu dan 3 track kosong yang dibiarkan kosong oleh `auto-fill`, tampak sebagai lubang besar. Direproduksi persis dengan fixture statis 13 kartu + CSS build (headless Chrome). Faktor kedua: sebelum daftar tampil, `setLaunches` menunggu `fetchPinnedLaunch()` (2 bacaan RPC terpace) sesudah scan selesai, jadi area grid sempat hanya berisi teks "Scanning…" beberapa detik — kesan kosong kedua. (Kartu sendiri sebenarnya sudah dirender sebagai placeholder lengkap begitu daftar diterima; `auto-fit` sempat dicoba dan dibuang karena track kolom baris atas tidak bisa kolaps — terbukti di fixture.)
+
+### Perbaikan (commit kode main `4b76e1e`)
+1. **Grid → flex-wrap**: `.token-grid` menjadi `display: flex; flex-wrap: wrap` dan `.token-card { flex: 1 1 252px }` — kartu baris terakhir meregang mengisi baris, tidak ada lubang di breakpoint/jumlah kartu berapa pun; breakpoint ≤640px: `flex-basis: 100%` (1 kolom).
+2. **Render scan segera**: hasil scan langsung `setLaunches` begitu diterima; pin RANTAU diambil sesudahnya dan digabung tanpa menahan paint pertama. Urutan prioritas enrichment v2.2 tidak berubah.
+3. **Empty state jelas di luar grid** (blok `.empty-state` baru, garis putus-putus): "Scanning the factory for launches…" saat memuat, "No launches found in the scanned range…" saat window kosong, "No launches match your search." saat filter kosong; pesan kontradiktif lama di dalam grid dihapus.
+4. Penanda versi → "RantauPad v2.4".
+
+### Verifikasi kode
+- Fixture statis CSS hasil edit, 13 kartu: lebar 1280px → 4 kolom, baris terakhir 1 kartu meregang selebar baris (tanpa lubang); lebar 800px → 2 kolom, baris terakhir juga terisi penuh.
+- `npm run build` **lolos** (JS `index-D8kP-Nnw.js` 687,24 kB / gzip 202,28 kB); `npm run lint`: 0 error, 5 warnings (sama seperti v2.1–v2.3).
+
+### Build + deploy + verifikasi live (v2.4)
+- Commit kode main: `4b76e1e` · Deploy gh-pages: `5c5ca49`. Jalur sama: build lokal, `dist/` ke branch `gh-pages` (`.nojekyll` dipertahankan), tanpa file workflow. Catatan proses: staging deploy sempat terhenti oleh flag pemeriksaan risiko sistem; user memberi persetujuan eksplisit ("gas cok selagi aman", 30 Nov 2026 11:47 WIB) dan staging yang sudah ter-stage diselesaikan apa adanya (commit dari worktree gh-pages yang sama).
+- Bukti live (HTTP langsung, sesudah Pages built): `/` memuat bundle v2.4 `assets/index-D8kP-Nnw.js` (687.245 byte tersaji); bundle live mengandung penanda "RantauPad v2.4" dan teks empty state baru "No launches match your search".
