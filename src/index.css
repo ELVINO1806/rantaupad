@@ -1,0 +1,15 @@
+:root {
+  --bg: #0b100e;
+  --card: #121a16;
+  --card2: #182219;
+  --line: #243528;
+  --text: #e8f0ea;
+  --muted: #9db3a4;
+  --emerald: #10b981;
+  --gold: #d4af37;
+  --red: #f87171;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+a { color: var(--gold); }
+code { background: #0d1511; padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
