@@ -2,13 +2,14 @@
 // All execution-critical values stay bigint end to end. No float conversion for money.
 import {
   createPublicClient,
-  http,
+  custom,
   parseAbiItem,
   erc20Abi,
   formatUnits,
   type Address,
   type Hex,
 } from 'viem';
+import { queuedRpcRequest } from './rpcQueue';
 import {
   giwaSepoliaAutoRouteDeployment,
   verifyAmmoraV4CoreAtBlock,
@@ -48,8 +49,8 @@ export const RANTAU = {
   creator: '0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2' as Address,
   launchTx: '0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f' as Hex,
   metadataURI: `${SITE_URL}/metadata/rtu.json`,
-  imageURI: `${SITE_URL}/tokens/rtu.svg`,
-  imagePath: 'tokens/rtu.svg',
+  imageURI: `${SITE_URL}/tokens/rtu.png`,
+  imagePath: 'tokens/rtu.png',
 } as const;
 
 // Hard-blocked Config (docs graduation-readiness notice): can sell all base
@@ -66,10 +67,12 @@ export function isBlockedConfig(configId: bigint, configHash?: Hex): boolean {
   return false;
 }
 
-// The public GIWA RPC can be slow from some regions; give reads room.
+// Every public read goes through the paced queue in lib/rpcQueue.ts
+// (max 2 in flight, ~700ms between starts, 429 backoff) — the public GIWA
+// RPC rate-limits parallel bursts, which is what killed the v2 live panel.
 export const publicClient = createPublicClient({
   chain: giwaSepolia,
-  transport: http(RPC_URL, { timeout: 60_000, retryCount: 1 }),
+  transport: custom({ request: queuedRpcRequest } as never),
 });
 
 export interface DeploymentStatus {
@@ -117,6 +120,66 @@ export async function loadDeploymentStatus(): Promise<DeploymentStatus> {
     feePolicy: LAUNCH.feePolicy as Address,
     weth: WETH, startBlock: deployment.startBlock, coreVerified, coreError, nextConfigId,
   };
+}
+
+/* ---- Last-good deployment status cache (module state + sessionStorage) ----
+   A successful deployment read is kept; if a later refresh fails (usually a
+   public-RPC 429), the UI keeps showing this data with a "last verified"
+   label instead of a full red error panel. */
+
+let lastGoodDeployment: DeploymentStatus | null = null;
+const DEPLOYMENT_CACHE_KEY = 'rantaupad:deployment:v1';
+
+interface StoredDeployment {
+  chainId: number;
+  block: string;
+  slot: string;
+  sourceCommit: string;
+  factory: Address;
+  registry: Address;
+  firstBuyExecutor: Address;
+  graduationAdapter: Address;
+  feePolicy: Address;
+  weth: Address;
+  startBlock: string;
+  coreVerified: boolean;
+  coreError?: string;
+  nextConfigId: string;
+}
+
+export function rememberDeploymentStatus(s: DeploymentStatus): void {
+  lastGoodDeployment = s;
+  try {
+    const stored: StoredDeployment = {
+      chainId: s.chainId, block: s.block.toString(), slot: s.slot, sourceCommit: s.sourceCommit,
+      factory: s.factory, registry: s.registry, firstBuyExecutor: s.firstBuyExecutor,
+      graduationAdapter: s.graduationAdapter, feePolicy: s.feePolicy, weth: s.weth,
+      startBlock: s.startBlock.toString(), coreVerified: s.coreVerified, coreError: s.coreError,
+      nextConfigId: s.nextConfigId.toString(),
+    };
+    sessionStorage.setItem(DEPLOYMENT_CACHE_KEY, JSON.stringify(stored));
+  } catch { /* storage unavailable (private mode etc.) — module state still holds it */ }
+}
+
+export function loadCachedDeploymentStatus(): DeploymentStatus | null {
+  if (lastGoodDeployment) return lastGoodDeployment;
+  try {
+    const raw = sessionStorage.getItem(DEPLOYMENT_CACHE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as StoredDeployment;
+    // Only trust a cache entry that describes this exact deployment.
+    if (s.factory !== FACTORY || s.registry !== REGISTRY || s.slot !== deployment.slot) return null;
+    lastGoodDeployment = {
+      chainId: s.chainId, block: BigInt(s.block), slot: s.slot, sourceCommit: s.sourceCommit,
+      factory: s.factory, registry: s.registry, firstBuyExecutor: s.firstBuyExecutor,
+      graduationAdapter: s.graduationAdapter, feePolicy: s.feePolicy, weth: s.weth,
+      startBlock: BigInt(s.startBlock), coreVerified: s.coreVerified, coreError: s.coreError,
+      nextConfigId: BigInt(s.nextConfigId),
+    };
+    return lastGoodDeployment;
+  } catch {
+    return null;
+  }
 }
 
 export interface LaunchConfig {

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { encodeFunctionData, isAddress, parseUnits, type Address, type Hex } from 'viem';
 import {
   BLOCKED_CONFIG, CHAIN_ID, EXPLORER, FACTORY, RANTAU, SDK_VERSION, WETH, ZERO,
   ammoraLaunchFactoryV4Abi, ammoraLaunchPoolV4Abi, erc20Abi,
   explorerAddr, explorerTx, fmtUnits, graduationOf, loadBlockTimestamp, loadConfig, loadCreatorMetadataURI, loadCurveState,
-  loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, predictLaunch, quoteCurve, readAllowance,
-  resolveTokenCurvePair,
+  loadCachedDeploymentStatus, loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, predictLaunch, quoteCurve, readAllowance,
+  rememberDeploymentStatus, resolveTokenCurvePair,
   shortAddr, type CurveState, type DeploymentStatus, type Launch, type LaunchConfig,
 } from './lib/ammora';
 import { avatarFor, buildDataMetadataUri, looksLikeUri, normalizeUri, resolveLaunchImage } from './lib/metadata';
@@ -17,8 +17,10 @@ interface TxRecord { label: string; hash: Hex }
 export default function App() {
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [walletErr, setWalletErr] = useState('');
-  const [status, setStatus] = useState<DeploymentStatus | null>(null);
-  const [statusErr, setStatusErr] = useState('');
+  const [status, setStatus] = useState<DeploymentStatus | null>(() => loadCachedDeploymentStatus());
+  const [statusNote, setStatusNote] = useState('');
+  const [statusRawErr, setStatusRawErr] = useState('');
+  const [statusLoading, setStatusLoading] = useState(false);
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [launchErr, setLaunchErr] = useState('');
   const [loadingLaunches, setLoadingLaunches] = useState(false);
@@ -37,22 +39,43 @@ export default function App() {
     catch (e) { setWalletErr(e instanceof Error ? e.message : String(e)); }
   };
 
-  useEffect(() => {
-    loadDeploymentStatus().then(setStatus).catch((e) => setStatusErr(e instanceof Error ? e.message : String(e)));
+  // Refresh the deployment read; on failure keep the last good data (cache)
+  // on screen with a small note instead of a full red error panel.
+  const refreshStatus = useCallback(async () => {
+    setStatusLoading(true);
+    try {
+      const s = await loadDeploymentStatus();
+      rememberDeploymentStatus(s);
+      setStatus(s);
+      setStatusNote('');
+      setStatusRawErr('');
+    } catch (e) {
+      if (loadCachedDeploymentStatus()) {
+        setStatusNote('Could not refresh just now — the public RPC is busy (rate limit). Showing the last verified data.');
+      } else {
+        setStatusRawErr(e instanceof Error ? e.message : String(e));
+      }
+    }
+    setStatusLoading(false);
   }, []);
+
+  useEffect(() => { refreshStatus(); }, [refreshStatus]);
 
   const loadLaunches = useCallback(async () => {
     setLoadingLaunches(true); setLaunchErr('');
     try {
       const list = await fetchLatestLaunches(12, 6);
       setLaunches(list);
+      // Enrich one launch at a time — every read is paced by the RPC queue,
+      // and firing all cards at once is what tripped the rate limit in v2.
+      // Token artwork is NOT resolved here: each card resolves its image
+      // lazily when it scrolls into view (see TokenAvatar).
       for (const l of list) {
         const patch = (partial: Partial<Launch>) =>
           setLaunches((prev) => prev.map((p) => (p.token === l.token ? { ...p, ...partial } : p)));
-        loadTokenMeta(l.token).then((m) => patch({ name: m.name, symbol: m.symbol })).catch(() => undefined);
-        loadLaunchGraduation(l.curve).then((g) => patch({ graduation: g })).catch(() => undefined);
-        loadBlockTimestamp(l.blockNumber).then((ts) => patch({ timestamp: ts })).catch(() => undefined);
-        resolveLaunchImage(l).then((imageUrl) => patch({ imageUrl })).catch(() => undefined);
+        try { const m = await loadTokenMeta(l.token); patch({ name: m.name, symbol: m.symbol }); } catch { /* keep scanning */ }
+        try { const g = await loadLaunchGraduation(l.curve); patch({ graduation: g }); } catch { /* keep scanning */ }
+        try { const ts = await loadBlockTimestamp(l.blockNumber); patch({ timestamp: ts }); } catch { /* keep scanning */ }
       }
     } catch (e) { setLaunchErr(e instanceof Error ? e.message : String(e)); }
     setLoadingLaunches(false);
@@ -111,7 +134,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v2.1 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -154,9 +177,19 @@ export default function App() {
       )}
 
       <section className="card">
-        <h2>Live network — GIWA Sepolia</h2>
-        {statusErr && <p className="err">Deployment read failed: {statusErr}</p>}
-        {!status && !statusErr && <p className="muted">Reading the Ammora deployment from the SDK catalog and verifying V4 core bindings on-chain…</p>}
+        <div className="row-between">
+          <h2>Live network — GIWA Sepolia</h2>
+          <button className="btn ghost" onClick={refreshStatus} disabled={statusLoading}>{statusLoading ? 'Refreshing…' : 'Retry now'}</button>
+        </div>
+        {!status && statusRawErr && (
+          <ErrorFold
+            message="The live deployment read did not go through — the public GIWA RPC is rate-limiting right now. Wait a few seconds, then retry."
+            raw={statusRawErr}
+          />
+        )}
+        {!status && !statusRawErr && <p className="muted">Reading the Ammora deployment from the SDK catalog and verifying V4 core bindings on-chain…</p>}
+        {status && statusLoading && <p className="stale-note">Last verified at block {status.block.toString()} — refreshing…</p>}
+        {status && !statusLoading && statusNote && <p className="stale-note">{statusNote} Last verified at block {status.block.toString()}.</p>}
         {status && (
           <div className="grid">
             <KV k="Status" v={status.coreVerified ? 'LIVE — V4 core bindings verified by SDK (verifyAmmoraV4CoreAtBlock)' : 'Reads OK, core verification failed'} />
@@ -184,7 +217,12 @@ export default function App() {
           <input className="input grow" placeholder="Search by token name, symbol, address, creator, or Config ID" value={search} onChange={(e) => setSearch(e.target.value)} />
           <button className="btn ghost" onClick={() => setSortAsc((s) => !s)}>{sortAsc ? 'Oldest first' : 'Newest first'}</button>
         </div>
-        {launchErr && <p className="err">{launchErr}</p>}
+        {launchErr && (
+          <ErrorFold
+            message="Could not load the latest launches — the public RPC is busy right now. The rest of the page still works; retry in a moment."
+            raw={launchErr}
+          />
+        )}
         <div className="token-grid">
           {filtered.map((l) => (
             <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} />
@@ -240,6 +278,19 @@ export default function App() {
   );
 }
 
+/** One friendly line for the user; the raw viem/RPC text is folded away. */
+function ErrorFold({ message, raw }: { message: string; raw: string }) {
+  return (
+    <div>
+      <p className="err">{message}</p>
+      <details className="err-details">
+        <summary>Technical details</summary>
+        <pre>{raw}</pre>
+      </details>
+    </div>
+  );
+}
+
 function KV({ k, v, link }: { k: string; v: string; link?: string }) {
   return (
     <div className="kv">
@@ -253,25 +304,49 @@ function KV({ k, v, link }: { k: string; v: string; link?: string }) {
 
 function TokenAvatar({ launch, size = 64 }: { launch: Launch; size?: number }) {
   const [broken, setBroken] = useState(false);
-  useEffect(() => { setBroken(false); }, [launch.imageUrl, launch.token]);
-  if (launch.imageUrl && !broken) {
-    return (
-      <img
-        className="token-art"
-        src={launch.imageUrl}
-        alt={`${launch.name ?? launch.symbol ?? 'Token'} artwork`}
-        width={size}
-        height={size}
-        loading="lazy"
-        onError={() => setBroken(true)}
-      />
-    );
-  }
+  const [lazyUrl, setLazyUrl] = useState<string | undefined>(undefined);
+  const holderRef = useRef<HTMLSpanElement>(null);
+  const imageUrl = launch.imageUrl ?? lazyUrl;
+  useEffect(() => { setBroken(false); }, [imageUrl, launch.token]);
+  // Lazy artwork: the on-chain metadata lookup (an RPC read plus a fetch)
+  // only runs when this card is about to be seen, not for the whole grid
+  // up front — that burst is what tripped the public RPC rate limit in v2.
+  useEffect(() => {
+    if (launch.imageUrl || lazyUrl) return;
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      resolveLaunchImage(launch).then(setLazyUrl).catch(() => undefined);
+      return;
+    }
+    let cancelled = false;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        io.disconnect();
+        resolveLaunchImage(launch).then((u) => { if (!cancelled) setLazyUrl(u); }).catch(() => undefined);
+      }
+    }, { rootMargin: '240px' });
+    io.observe(el);
+    return () => { cancelled = true; io.disconnect(); };
+  }, [launch, launch.imageUrl, lazyUrl]);
   const avatar = avatarFor(launch.token, launch.name, launch.symbol);
   return (
-    <div className="token-art generated" style={{ background: avatar.background, width: size, height: size }} aria-label="Generated token avatar">
-      <span>{avatar.initials}</span>
-    </div>
+    <span ref={holderRef} className="token-art-holder" style={{ width: size, height: size }}>
+      {imageUrl && !broken ? (
+        <img
+          className="token-art"
+          src={imageUrl}
+          alt={`${launch.name ?? launch.symbol ?? 'Token'} artwork`}
+          width={size}
+          height={size}
+          loading="lazy"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <span className="token-art generated" style={{ background: avatar.background, width: size, height: size }} aria-label="Generated token avatar">
+          <span>{avatar.initials}</span>
+        </span>
+      )}
+    </span>
   );
 }
 

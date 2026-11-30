@@ -114,3 +114,28 @@ npm run lint: 0 errors (4 warnings, incl. pre-existing effect patterns)
   - `tokens/rtu.svg` → 200 (1,940 B) · `metadata/rtu.json` → 200 (219 B, exact expected JSON) · `og.png` → 200 (55,600 B) · `og.svg` → 200 · CSS/JS assets → 200.
   - Live JS bundle contains the v2 markers: "Set RANTAU image metadata", "Reviewer guide", "Creator tools", "Live launches", "Fresh".
   - Note: the text-fetch cache initially still served the v1 page copy; the direct HTTP checks above are the authoritative verification.
+
+---
+
+## v2.1 — RPC rate-limit hotfix + RANTAU artwork baru
+
+Date: 2026-11-30 (Asia/Jakarta)
+
+### Masalah
+Screenshot user 11:05 WIB: panel "Live network — GIWA Sepolia" menampilkan error merah penuh — `Deployment read failed`, RPC **HTTP 429 (over rate limit)** pada `eth_call nextConfigId` ke `https://sepolia-rpc.giwa.io` via viem, teks error mentah viem ditampilkan utuh. Ticker + kartu tetap jalan (RANTAU tampil); hanya deployment read yang tumbang. Akar: v2 menembakkan puluhan bacaan paralel (verifikasi deployment, scan, metadata/graduation/timestamp per kartu) ke RPC publik yang membatasi burst.
+
+### Perbaikan (gabungan, semua di jalur baca publik — jalur wallet tidak berubah)
+1. **Antrean RPC tunggal** (`src/lib/rpcQueue.ts`): `publicClient` sekarang memakai transport viem `custom()` yang merutekan SEMUA bacaan (termasuk bacaan internal SDK saat verifikasi) lewat satu antrean — maks **2 request bersamaan**, request baru mulai maks **1× per ±700ms**.
+2. **Retry 429**: respons HTTP 429 / error "over rate limit" di-retry dengan backoff **2s → 5s → 10s (maks 3×)** sebelum menyerah.
+3. **Cache last-good deployment**: hasil `loadDeploymentStatus()` yang sukses disimpan (module state + `sessionStorage`, divalidasi terhadap factory/registry/slot deployment ini). Refresh gagal → panel menampilkan data terakhir dengan label kecil "Last verified at block X — refreshing… / Could not refresh…", **bukan** panel error merah. Error penuh hanya bila belum pernah ada data sukses, dilengkapi tombol **Retry now** (juga tersedia di header panel setiap saat).
+4. **Beban awal dikurangi**: enrichment kartu kini diproses **satu launch at a time** (meta, graduation, timestamp), dan resolusi gambar/metadata token **lazy per kartu** via `IntersectionObserver` — hanya saat kartu mendekati viewport, tetap dibatasi 12 token teratas dari scan; scan `LaunchCreated` tetap chunked 2.000 blok.
+5. **Error ramah**: teks mentah viem tidak lagi ditampilkan utuh — satu baris penjelasan ramah + detail teknis dilipat di `<details>` (panel Live network dan Latest launches).
+
+### Verifikasi kode (Node, RPC publik live)
+- Probe 1: `eth_chainId` lewat antrean = **91342 OK**.
+- Probe 2: burst **24× `getBlockNumber` paralel** → **24 ok, 0 gagal, 0× 429**.
+- Probe 3: burst **16× `eth_call` berbeda** (registry `enabled` Config 100–115) → **16 ok, 0 gagal**, elapsed ±19s (bukti pacing bekerja), lalu `nextConfigId` — panggilan persis yang kena 429 di screenshot — terbaca **133**.
+
+### Artwork RANTAU baru
+- Gambar token RANTAU diganti artwork tema anak rantau (perahu layar emas + matahari terbit + rumah gadang, emerald–emas): sumber WebP 1600×1600 dikonversi ke **`public/tokens/rtu.png` (512×512, 239 KB)**.
+- Field `image` di `public/metadata/rtu.json` kini menunjuk ke `https://elvino1806.github.io/rantaupad/tokens/rtu.png`. **URL metadata JSON tidak berubah**, jadi pointer on-chain (`creatorMetadataURI`) yang akan diset user tetap valid — tidak perlu tanda tangan ulang. `rtu.svg` lama tetap ada; referensi artwork di kode (`RANTAU.imagePath`/`imageURI`, hero, Creator Tools, fallback resolver) kini memakai PNG baru.
