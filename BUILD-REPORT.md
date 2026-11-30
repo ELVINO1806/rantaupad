@@ -175,3 +175,22 @@ GIWA Sepolia dibanjiri launch bot: puluhan token Config #114 terbit dalam ±200 
   - Bundle live mengandung penanda: "Proof launch", "RantauPad v2.2", "Live feed — new launches appear automatically", "launches in the current scan window", "tokens/rtu.png".
   - `tokens/rtu.png` → **200, 239.452 byte** (tidak berubah).
   - Render browser penuh tidak dijalankan dari sisi agent; jalur data pin dibuktikan via probe Node di atas dengan bacaan yang sama persis seperti yang dijalankan bundle. Verifikasi visual final saat user hard-refresh halaman: kartu RANTAU harus tampil pertama dengan badge "Proof launch".
+
+---
+
+## v2.3 — Perbaikan layout header kartu token (teks pecah vertikal)
+
+Date: 2026-11-30 (Asia/Jakarta)
+
+### Masalah (screenshot user 11:28 WIB)
+Di kartu terpin RANTAU, nama dan simbol pecah per dua huruf secara vertikal ("RA/NT/AU", "RT/U"); alamat, Config, block, dan "x ago" ikut pecah baris per kata. Akar masalah: header kartu adalah flex row tiga kolom (avatar 64px + judul + kolom badge flex:none) di kartu sempit (grid minmax 252px) — badge "PROOF LAUNCH" memakan ±110px sehingga kolom judul tersisa ±50px. Judul memakai `word-break: break-word` dan baris-baris muted di bawahnya tidak punya nowrap/truncate sama sekali, jadi semua teks membungkus di setiap spasi/titik.
+
+### Perbaikan (berlaku semua kartu)
+1. **Badge keluar dari baris header**: blok badge (Proof launch / Fresh, konsisten keduanya) kini baris sendiri di atas header kartu (`.token-card-badges` flex row, font 10.5px). Kolom judul tidak lagi digerus badge. (Overlay pojok gambar dicoba lebih dulu — badge lebih lebar dari avatar 64px dan menimpa huruf pertama nama, jadi baris sendiri yang dipilih.)
+2. **Nama token satu baris**: `.token-name` — `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` + `min-width: 0` pada kolom judul flex; `word-break: break-word` dihapus. Judul lengkap tetap terbaca via atribut `title`.
+3. **Simbol pindah ke baris bawah nama**: baris subline flex = simbol (emas, nowrap, flex:none) + alamat singkat token (mono, ellipsis). Simbol tidak lagi menempel inline sesudah nama.
+4. **Baris meta rapi**: Config + block dalam span ellipsis, sedangkan "· xm ago" span terpisah `flex: none` supaya waktu tidak pernah terpotong di tengah. Footer kartu (curve · by creator) juga nowrap + ellipsis + `min-width: 0`, tombol Trade `flex: none`.
+
+### Verifikasi
+- `npm run build` **lolos**; `npm run lint`: 0 error (5 warnings, sama seperti v2.1/v2.2).
+- Uji visual fixture statis (markup + CSS hasil build persis, lebar kartu ≈252px, headless Chrome): nama "RANTAU" utuh satu baris, "RTU" + alamat satu baris, badge satu baris di atas header, tidak ada teks yang pecah vertikal. Render browser penuh halaman live tidak dijalankan dari sisi agent (halaman RPC-lambat, sama seperti v2.1/v2.2) — verifikasi visual final saat user hard-refresh.

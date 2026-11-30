@@ -152,7 +152,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2.2 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v2.3 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -408,19 +408,25 @@ function LaunchCard({ launch, selected, onSelect, priority = false }: { launch: 
       role="button"
       aria-label={`Inspect ${launch.name ?? launch.token}`}
     >
+      {(launch.pinned || fresh) && (
+        <div className="token-card-badges">
+          {launch.pinned && <span className="proof-badge">Proof launch</span>}
+          {fresh && <span className="fresh-badge">Fresh</span>}
+        </div>
+      )}
       <div className="token-card-head">
         <TokenAvatar launch={launch} eager={priority} />
         <div className="token-card-title">
-          <strong>{launch.name ?? 'Loading…'}{launch.symbol ? <span className="gold-text"> {launch.symbol}</span> : ''}</strong>
-          <span className="muted mono">{shortAddr(launch.token)}</span>
-          <span className="muted">Config #{launch.configId.toString()} · block {launch.blockNumber.toString()}{launch.timestamp ? ` · ${timeAgo(launch.timestamp)}` : ''}</span>
+          <strong className="token-name" title={launch.name ?? undefined}>{launch.name ?? 'Loading…'}</strong>
+          <span className="token-subline">
+            {launch.symbol ? <span className="gold-text token-symbol">{launch.symbol}</span> : null}
+            <span className="muted mono token-addr">{shortAddr(launch.token)}</span>
+          </span>
+          <span className="muted token-metaline">
+            <span className="token-metaline-main">Config #{launch.configId.toString()} · block {launch.blockNumber.toString()}</span>
+            {launch.timestamp ? <span className="token-metaline-time">· {timeAgo(launch.timestamp)}</span> : null}
+          </span>
         </div>
-        {(launch.pinned || fresh) && (
-          <div className="token-card-badges">
-            {launch.pinned && <span className="proof-badge">Proof launch</span>}
-            {fresh && <span className="fresh-badge">Fresh</span>}
-          </div>
-        )}
       </div>
       <div className="token-progress">
         <div className="row-between">
