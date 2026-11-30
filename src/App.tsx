@@ -161,7 +161,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2.4 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v2.5 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -296,6 +296,16 @@ export default function App() {
           <KV k="Launch transaction" v={RANTAU.launchTx} link={explorerTx(RANTAU.launchTx)} />
           <KV k="Token metadata" v={RANTAU.metadataURI} link={RANTAU.metadataURI} />
           <KV k="Token image" v={RANTAU.imageURI} link={RANTAU.imageURI} />
+        </div>
+        <h3>RANTAU proof trades</h3>
+        <p className="muted">The proof token was not only launched from this app — it was traded on its own curve through this app. Every transaction below is confirmed on GIWA Sepolia (status ok) and links to the explorer.</p>
+        <div className="grid">
+          <KV k="Launch (createLaunch)" v="0x8fcf90a8…f412f" link={explorerTx('0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f')} />
+          <KV k="Creator metadata set (token image)" v="0x3afb7815…a754d0" link={explorerTx('0x3afb7815a49ef7ac5b4642ba04ea6da7215ee169b0f0088c4e9ea905a8a754d0')} />
+          <KV k="Buy — WETH approval" v="0x755c4de5…28ed71" link={explorerTx('0x755c4de5784794991852ada0ce071677f6e3a5eb96e3eb86226fa1e08628ed71')} />
+          <KV k="Buy — 0.00001 WETH → 580,230.14 RTU" v="0xf45d244f…09fbd3c" link={explorerTx('0xf45d244f012e7bbc59b4f0f58b8d1d9abb738547a6d387f9802bd5c2909fbd3c')} />
+          <KV k="Sell — 100 RTU (#1)" v="0x9398c5c5…6bd30" link={explorerTx('0x9398c5c59b1836e155f8cc8d8bd46210daff61a1bec45e481bebcca8bf96bd30')} />
+          <KV k="Sell — 100 RTU (#2)" v="0xcee96f5b…0d79a" link={explorerTx('0xcee96f5b6ccf2bf0917f700a2cbf397543818e88c314ee8b6245db388d30d79a')} />
         </div>
         <div className="reviewer-guide">
           <strong>Reviewer guide — verify RantauPad in 3 steps</strong>

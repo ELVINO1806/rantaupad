@@ -4,7 +4,7 @@
 
 RantauPad is a working launchpad for the Ammora Builder Mission (Season 2). It runs entirely on **GIWA Sepolia testnet (chain ID 91342)**, generation **auto-route**, using the public **@ammora-protocol/sdk 0.3.9** (exact pin) and viem. Testnet assets have no value. Nothing here is financial advice.
 
-![screenshot placeholder](docs/screenshot-placeholder.png)
+![RantauPad live site](docs/screenshot.png)
 
 ## What it does
 
@@ -33,6 +33,19 @@ Verify RantauPad in 3 steps:
 1. **Check the live panel.** The network section reads the Ammora deployment from the SDK catalog and verifies the V4 core bindings on-chain — live chain state, not screenshots.
 2. **Open the proof launch.** Follow the RANTAU launch transaction in the Proof section (also linked above): a real `createLaunch` from this app, with its token and curve on the GIWA explorer.
 3. **Try a testnet trade.** Connect a wallet on GIWA Sepolia (91342), pick any launch card, and buy a tiny amount on its curve — quotes, exact-amount approvals, and the swap are all built by the app.
+
+## On-chain proof
+
+The proof token **RANTAU (RTU)** — token `0x065Cb02B6D3Ea8cb77a1aC201709B56DaBb60DD3`, curve `0xcBeB6A0D5ab4E09d6880c10f0C7362e8AA3B8C89`, creator `0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2` — was launched and traded through this app on GIWA Sepolia. All transactions below are confirmed (status ok) on the [GIWA Sepolia explorer](https://sepolia-explorer.giwa.io):
+
+| Step | Transaction | Link |
+| --- | --- | --- |
+| Launch (`createLaunch`, Config #115) | `0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f` | [explorer](https://sepolia-explorer.giwa.io/tx/0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f) |
+| Creator metadata set (token image) | `0x3afb7815a49ef7ac5b4642ba04ea6da7215ee169b0f0088c4e9ea905a8a754d0` | [explorer](https://sepolia-explorer.giwa.io/tx/0x3afb7815a49ef7ac5b4642ba04ea6da7215ee169b0f0088c4e9ea905a8a754d0) |
+| Buy — WETH approval (exact amount) | `0x755c4de5784794991852ada0ce071677f6e3a5eb96e3eb86226fa1e08628ed71` | [explorer](https://sepolia-explorer.giwa.io/tx/0x755c4de5784794991852ada0ce071677f6e3a5eb96e3eb86226fa1e08628ed71) |
+| Buy — 0.00001 WETH → 580,230.14 RTU | `0xf45d244f012e7bbc59b4f0f58b8d1d9abb738547a6d387f9802bd5c2909fbd3c` | [explorer](https://sepolia-explorer.giwa.io/tx/0xf45d244f012e7bbc59b4f0f58b8d1d9abb738547a6d387f9802bd5c2909fbd3c) |
+| Sell — 100 RTU (#1) | `0x9398c5c59b1836e155f8cc8d8bd46210daff61a1bec45e481bebcca8bf96bd30` | [explorer](https://sepolia-explorer.giwa.io/tx/0x9398c5c59b1836e155f8cc8d8bd46210daff61a1bec45e481bebcca8bf96bd30) |
+| Sell — 100 RTU (#2) | `0xcee96f5b6ccf2bf0917f700a2cbf397543818e88c314ee8b6245db388d30d79a` | [explorer](https://sepolia-explorer.giwa.io/tx/0xcee96f5b6ccf2bf0917f700a2cbf397543818e88c314ee8b6245db388d30d79a) |
 
 ## Run locally
 
