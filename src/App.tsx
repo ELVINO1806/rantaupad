@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { encodeFunctionData, isAddress, parseUnits, type Address, type Hex } from 'viem';
 import {
-  BLOCKED_CONFIG, CHAIN_ID, EXPLORER, FACTORY, SDK_VERSION, WETH, ZERO,
+  BLOCKED_CONFIG, CHAIN_ID, EXPLORER, FACTORY, RANTAU, SDK_VERSION, WETH, ZERO,
   ammoraLaunchFactoryV4Abi, ammoraLaunchPoolV4Abi, erc20Abi,
-  explorerAddr, explorerTx, fmtUnits, graduationOf, loadConfig, loadCurveState,
-  loadDeploymentStatus, loadTokenMeta, fetchLatestLaunches, predictLaunch, quoteCurve, readAllowance,
+  explorerAddr, explorerTx, fmtUnits, graduationOf, loadBlockTimestamp, loadConfig, loadCreatorMetadataURI, loadCurveState,
+  loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, predictLaunch, quoteCurve, readAllowance,
+  resolveTokenCurvePair,
   shortAddr, type CurveState, type DeploymentStatus, type Launch, type LaunchConfig,
 } from './lib/ammora';
+import { avatarFor, buildDataMetadataUri, looksLikeUri, normalizeUri, resolveLaunchImage } from './lib/metadata';
 import { connectWallet, fmtEth, hasWallet, refreshWallet, sendWalletTx, waitReceipt, type WalletState } from './lib/wallet';
 import './App.css';
 
@@ -45,9 +47,12 @@ export default function App() {
       const list = await fetchLatestLaunches(12, 6);
       setLaunches(list);
       for (const l of list) {
-        loadTokenMeta(l.token).then((m) => {
-          setLaunches((prev) => prev.map((p) => (p.token === l.token ? { ...p, name: m.name, symbol: m.symbol } : p)));
-        }).catch(() => undefined);
+        const patch = (partial: Partial<Launch>) =>
+          setLaunches((prev) => prev.map((p) => (p.token === l.token ? { ...p, ...partial } : p)));
+        loadTokenMeta(l.token).then((m) => patch({ name: m.name, symbol: m.symbol })).catch(() => undefined);
+        loadLaunchGraduation(l.curve).then((g) => patch({ graduation: g })).catch(() => undefined);
+        loadBlockTimestamp(l.blockNumber).then((ts) => patch({ timestamp: ts })).catch(() => undefined);
+        resolveLaunchImage(l).then((imageUrl) => patch({ imageUrl })).catch(() => undefined);
       }
     } catch (e) { setLaunchErr(e instanceof Error ? e.message : String(e)); }
     setLoadingLaunches(false);
@@ -96,6 +101,58 @@ export default function App() {
         </div>
       </header>
 
+      <nav className="topnav" aria-label="Sections">
+        <a href="#latest-launches">Launches</a>
+        <a href="#curve-inspector">Trade</a>
+        <a href="#create-token">Create token</a>
+        <a href="#creator-tools">Creator tools</a>
+        <a href="#proof">Proof</a>
+      </nav>
+
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="eyebrow">RantauPad v2 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
+          <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
+          <div className="hero-cta">
+            <a className="btn gold big" href="#create-token">Create token</a>
+            <a className="btn ghost big" href="#latest-launches">Explore launches</a>
+          </div>
+          <div className="stat-grid">
+            <div className="stat"><span className="stat-v">{status ? status.block.toString() : '…'}</span><span className="stat-k">Latest block</span></div>
+            <div className="stat"><span className="stat-v">{launches.length}</span><span className="stat-k">Launches in latest scan</span></div>
+            <div className="stat"><span className="stat-v">{status ? (status.nextConfigId - 1n).toString() : '…'}</span><span className="stat-k">Configs registered</span></div>
+            <div className="stat"><span className="stat-v">{status ? (status.coreVerified ? 'LIVE' : 'READS OK') : '…'}</span><span className="stat-k">V4 core verification</span></div>
+          </div>
+        </div>
+        <button className="hero-proof" onClick={() => setSelectedCurve(RANTAU.curve)} title="Inspect the RantauPad proof launch">
+          <img src={`${import.meta.env.BASE_URL}${RANTAU.imagePath}`} alt="RANTAU token logo" width={92} height={92} />
+          <span className="hero-proof-body">
+            <span className="hero-proof-k">RantauPad proof launch</span>
+            <strong>{RANTAU.name} ({RANTAU.symbol})</strong>
+            <span className="muted">token {shortAddr(RANTAU.token)} · curve {shortAddr(RANTAU.curve)}</span>
+            <span className="hero-proof-link">Inspect its graduation meter →</span>
+          </span>
+        </button>
+      </section>
+
+      {launches.length > 0 && (
+        <div className="ticker" aria-label="Latest launch activity">
+          <span className="ticker-label">Live launches</span>
+          <div className="ticker-viewport">
+            <div className="ticker-track">
+              {[...launches, ...launches].map((l, i) => (
+                <button key={`${l.txHash}-${i}`} className="ticker-item" onClick={() => setSelectedCurve(l.curve)} aria-hidden={i >= launches.length}>
+                  <strong>{l.name ?? shortAddr(l.token)}</strong>
+                  <span>{l.symbol ?? ''}</span>
+                  <span className="muted">block {l.blockNumber.toString()} · Config #{l.configId.toString()}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <section className="card">
         <h2>Live network — GIWA Sepolia</h2>
         {statusErr && <p className="err">Deployment read failed: {statusErr}</p>}
@@ -117,35 +174,31 @@ export default function App() {
         )}
       </section>
 
-      <section className="card">
+      <section className="card" id="latest-launches">
         <div className="row-between">
           <h2>Latest launches</h2>
           <button className="btn ghost" onClick={loadLaunches} disabled={loadingLaunches}>{loadingLaunches ? 'Scanning…' : 'Refresh'}</button>
         </div>
-        <p className="muted">Read live from <code>LaunchCreated</code> events of the Ammora V4 LaunchFactory, scanning backwards in bounded 2,000-block chunks. Select a launch to inspect its graduation meter and trade it below.</p>
+        <p className="muted">Read live from <code>LaunchCreated</code> events of the Ammora V4 LaunchFactory, scanning backwards in bounded 2,000-block chunks. Artwork resolves from the token&apos;s on-chain metadata (<code>creatorMetadataURI</code>, then the launch metadata URI); tokens without artwork get a generated avatar. Select a card to inspect its graduation meter and trade it below.</p>
         <div className="row">
           <input className="input grow" placeholder="Search by token name, symbol, address, creator, or Config ID" value={search} onChange={(e) => setSearch(e.target.value)} />
           <button className="btn ghost" onClick={() => setSortAsc((s) => !s)}>{sortAsc ? 'Oldest first' : 'Newest first'}</button>
         </div>
         {launchErr && <p className="err">{launchErr}</p>}
-        <div className="launch-list">
+        <div className="token-grid">
           {filtered.map((l) => (
-            <button key={l.txHash + l.token} className={`launch ${selectedCurve === l.curve ? 'sel' : ''}`} onClick={() => setSelectedCurve(l.curve)}>
-              <span className="launch-main">
-                <strong>{l.name ? `${l.name} (${l.symbol})` : shortAddr(l.token)}</strong>
-                <span className="muted">token {shortAddr(l.token)} · curve {shortAddr(l.curve)} · Config #{l.configId.toString()}</span>
-              </span>
-              <span className="muted">block {l.blockNumber.toString()}</span>
-            </button>
+            <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} />
           ))}
           {!loadingLaunches && filtered.length === 0 && <p className="muted">No launches found in the scanned range.</p>}
+          {loadingLaunches && filtered.length === 0 && <p className="muted">Scanning the factory for launches…</p>}
         </div>
       </section>
 
       <CurvePanel curveAddr={selectedCurve} onCurveChange={setSelectedCurve} wallet={wallet} recordTx={recordTx} />
       <CreateToken wallet={wallet} recordTx={recordTx} />
+      <CreatorTools wallet={wallet} recordTx={recordTx} />
 
-      <section className="card">
+      <section className="card" id="proof">
         <h2>Proof &amp; transparency</h2>
         <div className="grid">
           <KV k="Ammora SDK" v={`@ammora-protocol/sdk ${SDK_VERSION} (exact pin)`} />
@@ -153,6 +206,24 @@ export default function App() {
           <KV k="Docs" v="docs.ammora.org" link="https://docs.ammora.org/" />
           <KV k="Explorer" v={EXPLORER} link={EXPLORER} />
           <KV k="Source code" v="This project is open source — see the repository that hosts this page (README.md)." />
+        </div>
+        <h3>RantauPad proof launch — RANTAU (RTU)</h3>
+        <p className="muted">Launched from this app by its creator through the Ammora V4 factory (Config #115). These links are permanent; they do not depend on this browser session.</p>
+        <div className="grid">
+          <KV k="Proof token" v={`${RANTAU.token} (${RANTAU.name} / ${RANTAU.symbol})`} link={explorerAddr(RANTAU.token)} />
+          <KV k="Proof curve" v={RANTAU.curve} link={explorerAddr(RANTAU.curve)} />
+          <KV k="Creator" v={RANTAU.creator} link={explorerAddr(RANTAU.creator)} />
+          <KV k="Launch transaction" v={RANTAU.launchTx} link={explorerTx(RANTAU.launchTx)} />
+          <KV k="Token metadata" v={RANTAU.metadataURI} link={RANTAU.metadataURI} />
+          <KV k="Token image" v={RANTAU.imageURI} link={RANTAU.imageURI} />
+        </div>
+        <div className="reviewer-guide">
+          <strong>Reviewer guide — verify RantauPad in 3 steps</strong>
+          <ol>
+            <li><strong>Check the live panel.</strong> The network section above reads the Ammora deployment from the SDK catalog and verifies the V4 core bindings on-chain — no screenshots, live chain state.</li>
+            <li><strong>Open the proof launch.</strong> Follow the RANTAU launch transaction link above: a real <code>createLaunch</code> from this app, with its token and curve on the GIWA explorer.</li>
+            <li><strong>Try a testnet trade.</strong> Connect a wallet on GIWA Sepolia (91342), pick any launch card, and buy a tiny amount on its curve — quotes, approvals, and the swap are all built by the app.</li>
+          </ol>
         </div>
         <h3>Your recent transactions (this session)</h3>
         {txs.length === 0 && <p className="muted">Nothing sent yet. Transactions you confirm in your wallet will appear here with explorer links.</p>}
@@ -175,6 +246,91 @@ function KV({ k, v, link }: { k: string; v: string; link?: string }) {
       <span className="k">{k}</span>
       {link ? <a className="v mono" href={link} target="_blank" rel="noreferrer">{v}</a> : <span className="v">{v}</span>}
     </div>
+  );
+}
+
+/* ---------------- Launch cards: artwork, freshness, graduation ---------------- */
+
+function TokenAvatar({ launch, size = 64 }: { launch: Launch; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [launch.imageUrl, launch.token]);
+  if (launch.imageUrl && !broken) {
+    return (
+      <img
+        className="token-art"
+        src={launch.imageUrl}
+        alt={`${launch.name ?? launch.symbol ?? 'Token'} artwork`}
+        width={size}
+        height={size}
+        loading="lazy"
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  const avatar = avatarFor(launch.token, launch.name, launch.symbol);
+  return (
+    <div className="token-art generated" style={{ background: avatar.background, width: size, height: size }} aria-label="Generated token avatar">
+      <span>{avatar.initials}</span>
+    </div>
+  );
+}
+
+function timeAgo(timestamp?: bigint): string {
+  if (!timestamp) return '';
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000) - Number(timestamp));
+  if (seconds < 90) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+function LaunchCard({ launch, selected, onSelect }: { launch: Launch; selected: boolean; onSelect: (curve: string) => void }) {
+  const grad = launch.graduation;
+  const fresh = launch.timestamp ? Math.floor(Date.now() / 1000) - Number(launch.timestamp) < 1800 : false;
+  const pct = grad?.usesQuoteThreshold ? Math.min(100, Number(grad.progressBps) / 100) : grad?.state === 'Migrated' ? 100 : 0;
+  const selectAndScroll = () => {
+    onSelect(launch.curve);
+    document.getElementById('curve-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  return (
+    <article
+      className={`token-card ${selected ? 'sel' : ''}`}
+      onClick={() => onSelect(launch.curve)}
+      onKeyDown={(e) => { if (e.key === 'Enter') onSelect(launch.curve); }}
+      tabIndex={0}
+      role="button"
+      aria-label={`Inspect ${launch.name ?? launch.token}`}
+    >
+      <div className="token-card-head">
+        <TokenAvatar launch={launch} />
+        <div className="token-card-title">
+          <strong>{launch.name ?? 'Loading…'}{launch.symbol ? <span className="gold-text"> {launch.symbol}</span> : ''}</strong>
+          <span className="muted mono">{shortAddr(launch.token)}</span>
+          <span className="muted">Config #{launch.configId.toString()} · block {launch.blockNumber.toString()}{launch.timestamp ? ` · ${timeAgo(launch.timestamp)}` : ''}</span>
+        </div>
+        {fresh && <span className="fresh-badge">Fresh</span>}
+      </div>
+      <div className="token-progress">
+        <div className="row-between">
+          <span className="muted">Graduation</span>
+          {grad ? <span className={`badge ${grad.state}`}>{grad.state}</span> : <span className="muted">loading…</span>}
+        </div>
+        {grad?.usesQuoteThreshold ? (
+          <>
+            <div className="meter slim"><div className="fill" style={{ width: `${pct}%` }} /></div>
+            <span className="muted">{fmtUnits(grad.current, 18)} / {fmtUnits(grad.target, 18)} WETH · {pct.toFixed(2)}%</span>
+          </>
+        ) : grad ? (
+          <span className="muted">{grad.state === 'Migrated' ? 'Migrated to its graduated pool.' : 'Price-triggered graduation — no reserve target to chart.'}</span>
+        ) : (
+          <div className="meter slim"><div className="fill loading" style={{ width: '38%' }} /></div>
+        )}
+      </div>
+      <div className="token-card-foot">
+        <span className="muted mono">curve {shortAddr(launch.curve)} · by {shortAddr(launch.creator)}</span>
+        <button className="btn gold sm" onClick={(e) => { e.stopPropagation(); selectAndScroll(); }}>Trade</button>
+      </div>
+    </article>
   );
 }
 
@@ -252,7 +408,7 @@ function CurvePanel({ curveAddr, onCurveChange, wallet, recordTx }: {
   };
 
   return (
-    <section className="card">
+    <section className="card" id="curve-inspector">
       <h2>Curve inspector — graduation meter &amp; trade</h2>
       <div className="row">
         <input className="input grow mono" placeholder="Curve (launch pool) address — or select a launch above" value={curveAddr} onChange={(e) => onCurveChange(e.target.value.trim())} />
@@ -317,6 +473,9 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
   const [cfgErr, setCfgErr] = useState('');
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
+  const [description, setDescription] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [metadataMode, setMetadataMode] = useState<'data' | 'manual'>('data');
   const [metadataURI, setMetadataURI] = useState('');
   const [wethAck, setWethAck] = useState(false);
   const [plan, setPlan] = useState<{ token: Address; curve: Address; value: bigint } | null>(null);
@@ -331,6 +490,11 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
     } catch (e) { setCfgErr(e instanceof Error ? e.message.slice(0, 220) : String(e)); }
   };
 
+  const dataMetadataURI = imageUrl.trim()
+    ? buildDataMetadataUri({ name: name.trim(), symbol: symbol.trim().toUpperCase(), description: description.trim(), image: imageUrl.trim() })
+    : '';
+  const effectiveMetadataURI = metadataMode === 'data' ? dataMetadataURI : metadataURI.trim();
+
   const blocked = cfg?.blocked ?? false;
   const checks: { ok: boolean; label: string; editable?: boolean }[] = [
     { ok: !!cfg && !blocked, label: blocked ? `Config matches the blocked Config #6 identity (hash ${shortAddr(BLOCKED_CONFIG.configHash)}) — HARD BLOCKED by the docs graduation notice` : 'Config is not the blocked Config #6' },
@@ -338,6 +502,8 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
     { ok: !!cfg && cfg.quoteToken.toLowerCase() === WETH.toLowerCase(), label: 'Quote asset is WETH (0x4200…0006) — creation and trading settle in WETH' },
     { ok: wethAck, label: 'I understand: native ETH only pays gas + the pool creation fee; it is not the settlement asset', editable: true },
     { ok: name.trim().length > 0 && symbol.trim().length > 0, label: 'Token name and symbol are filled in' },
+    ...(imageUrl.trim() ? [{ ok: looksLikeUri(imageUrl), label: 'Token image URL looks usable (https://, ipfs://, or data:)' }] : []),
+    ...(metadataMode === 'manual' && metadataURI.trim() ? [{ ok: looksLikeUri(metadataURI), label: 'Manual metadata URI looks usable (https://, ipfs://, or data:)' }] : []),
     { ok: !!wallet && wallet.chainId === CHAIN_ID, label: wallet ? (wallet.chainId === CHAIN_ID ? 'Wallet is on GIWA Sepolia (91342)' : `Wallet is on chain ${wallet.chainId} — switch to 91342`) : 'Wallet connected on GIWA Sepolia (91342)' },
   ];
   const allOk = checks.every((c) => c.ok);
@@ -346,7 +512,7 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
     if (!cfg || !wallet) return;
     setBusy('plan'); setCfgErr('');
     try {
-      const pred = await predictLaunch(wallet.address, cfg.configId, metadataURI || '');
+      const pred = await predictLaunch(wallet.address, cfg.configId, effectiveMetadataURI);
       setPlan({ token: pred.token, curve: pred.curve, value: cfg.poolCreationFee });
     } catch (e) { setCfgErr(e instanceof Error ? e.message.slice(0, 220) : String(e)); }
     setBusy('');
@@ -358,7 +524,7 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
     try {
       const data = encodeFunctionData({
         abi: ammoraLaunchFactoryV4Abi, functionName: 'createLaunch',
-        args: [name.trim(), symbol.trim().toUpperCase(), metadataURI || '', cfg.configId],
+        args: [name.trim(), symbol.trim().toUpperCase(), effectiveMetadataURI, cfg.configId],
       });
       const h = await sendWalletTx({ to: FACTORY, data, value: plan.value }, wallet.address);
       recordTx(`Create token ${symbol.toUpperCase()}`, h);
@@ -372,7 +538,7 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
   const partnerPct = cfg ? (10000 - cfg.creatorShareOfNonProtocolBps) / 100 : 0;
 
   return (
-    <section className="card">
+    <section className="card" id="create-token">
       <h2>Create token</h2>
       <p className="muted">Launches a new token + ALC curve on the Ammora V4 factory using an existing registry Config. The plan is built from live chain state and the SDK&apos;s predicted-launch helper; only your wallet can sign and send it.</p>
       <div className="row">
@@ -382,7 +548,40 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
         <label className="lbl">Symbol <input className="input" style={{ width: 100 }} value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="RTU" /></label>
       </div>
       <div className="row">
-        <label className="lbl grow">Metadata URI (optional) <input className="input grow mono" value={metadataURI} onChange={(e) => setMetadataURI(e.target.value)} placeholder="ipfs://… or https://…" /></label>
+        <label className="lbl grow">Token image URL (optional)
+          <input className="input grow mono" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…/logo.png or ipfs://…" />
+        </label>
+        <label className="lbl grow">Description (optional)
+          <input className="input grow" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line about this token" />
+        </label>
+        {imageUrl.trim() && (
+          <div className="image-preview">
+            <img src={normalizeUri(imageUrl)} alt="Token artwork preview" width={56} height={56} />
+            <span className="muted">Live preview</span>
+          </div>
+        )}
+      </div>
+      <div className="metadata-box">
+        <div className="row-between">
+          <strong>Token metadata</strong>
+          <div className="seg">
+            <button className={metadataMode === 'data' ? 'on' : ''} onClick={() => setMetadataMode('data')}>Data URI</button>
+            <button className={metadataMode === 'manual' ? 'on' : ''} onClick={() => setMetadataMode('manual')}>Manual URI</button>
+          </div>
+        </div>
+        {metadataMode === 'data' ? (
+          <>
+            <p className="muted">Data-URI mode: RantauPad builds <code>{'{ name, symbol, description, image }'}</code> JSON from the fields above and base64-encodes it into a <code>data:application/json</code> URI used as the launch metadata URI. It works instantly with no hosting or IPFS account. Honest detail: the JSON travels inside the URI; the image file itself still lives at the image URL you provide.</p>
+            {dataMetadataURI
+              ? <p className="mono uri-preview">{dataMetadataURI.slice(0, 96)}… ({dataMetadataURI.length} chars)</p>
+              : <p className="muted">Add a token image URL above to generate the data URI. Without an image, the launch simply carries no metadata URI.</p>}
+          </>
+        ) : (
+          <>
+            <p className="muted">Manual mode: paste a metadata URI you already host (IPFS, HTTPS, or data:) — it is used exactly as given.</p>
+            <label className="lbl grow">Metadata URI (optional) <input className="input grow mono" value={metadataURI} onChange={(e) => setMetadataURI(e.target.value)} placeholder="ipfs://… or https://…" /></label>
+          </>
+        )}
       </div>
       {cfgErr && <p className="err">{cfgErr}</p>}
       {cfg && (
@@ -424,12 +623,148 @@ function CreateToken({ wallet, recordTx }: { wallet: WalletState | null; recordT
         <button className="btn ghost" onClick={buildPlan} disabled={!allOk || busy !== ''}>{busy === 'plan' ? 'Building plan…' : 'Build launch plan'}</button>
         {plan && (
           <div className="plan grow">
-            <p>Plan review — predicted token <a href={explorerAddr(plan.token)} target="_blank" rel="noreferrer">{plan.token}</a>, predicted curve <a href={explorerAddr(plan.curve)} target="_blank" rel="noreferrer">{plan.curve}</a>, value {fmtUnits(plan.value, 18)} ETH (pool creation fee). Prediction is nonce-sensitive; the confirmed <code>LaunchCreated</code> receipt is the final identity.</p>
+            <p>Plan review — predicted token <a href={explorerAddr(plan.token)} target="_blank" rel="noreferrer">{plan.token}</a>, predicted curve <a href={explorerAddr(plan.curve)} target="_blank" rel="noreferrer">{plan.curve}</a>, value {fmtUnits(plan.value, 18)} ETH (pool creation fee). Metadata: {effectiveMetadataURI ? `${metadataMode === 'data' ? 'data URI built from your image fields' : 'manual URI'} (${effectiveMetadataURI.length} chars)` : 'none'}. Prediction is nonce-sensitive; the confirmed <code>LaunchCreated</code> receipt is the final identity.</p>
             <button className="btn gold" onClick={confirmCreate} disabled={busy !== ''}>{busy === 'send' ? 'Confirm in wallet…' : 'Confirm launch in wallet'}</button>
           </div>
         )}
       </div>
       {done && <p className="ok-text">{done}</p>}
+    </section>
+  );
+}
+
+/* ---------------- Creator tools: setCreatorMetadataURI ---------------- */
+
+interface ResolvedLaunch {
+  token: Address;
+  curve: Address;
+  creator: Address;
+  currentUri: string;
+}
+
+function CreatorTools({ wallet, recordTx }: { wallet: WalletState | null; recordTx: (l: string, h: Hex) => void }) {
+  const [input, setInput] = useState('');
+  const [newUri, setNewUri] = useState('');
+  const [resolved, setResolved] = useState<ResolvedLaunch | null>(null);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const isRantauCreator = !!wallet && wallet.address.toLowerCase() === RANTAU.creator.toLowerCase();
+  const wrongChain = !!wallet && wallet.chainId !== CHAIN_ID;
+
+  const explainFailure = (e: unknown): string => {
+    const msg = e instanceof Error ? e.message.slice(0, 260) : String(e).slice(0, 260);
+    return `${msg} — Note: setCreatorMetadataURI only succeeds when the connected wallet is the token's creator; for anyone else the factory reverts the transaction.`;
+  };
+
+  const loadPair = async (value: string): Promise<ResolvedLaunch> => {
+    const trimmed = value.trim();
+    if (!isAddress(trimmed)) throw new Error('Enter a valid token (or curve) address.');
+    const pair = await resolveTokenCurvePair(trimmed as Address);
+    const [state, currentUri] = await Promise.all([
+      loadCurveState(pair.curve),
+      loadCreatorMetadataURI(pair.curve).catch(() => ''),
+    ]);
+    const info: ResolvedLaunch = { token: pair.token, curve: pair.curve, creator: state.creator, currentUri };
+    setResolved(info);
+    return info;
+  };
+
+  const doLoad = async () => {
+    setErr(''); setDone(''); setBusy('load');
+    try { await loadPair(input); }
+    catch (e) { setResolved(null); setErr(e instanceof Error ? e.message.slice(0, 260) : String(e)); }
+    setBusy('');
+  };
+
+  const sendSetMetadata = async (curve: Address, uri: string, label: string) => {
+    if (!wallet) throw new Error('Connect your wallet first.');
+    if (wallet.chainId !== CHAIN_ID) throw new Error(`Wallet is on chain ${wallet.chainId} — switch to GIWA Sepolia (91342) first.`);
+    if (!uri.trim()) throw new Error('Enter the new metadata URI first.');
+    const data = encodeFunctionData({
+      abi: ammoraLaunchFactoryV4Abi, functionName: 'setCreatorMetadataURI',
+      args: [curve, uri.trim()],
+    });
+    const h = await sendWalletTx({ to: FACTORY, data }, wallet.address);
+    recordTx(label, h);
+    const receipt = await waitReceipt(h);
+    if (receipt.status !== 'success') throw new Error(`Transaction ${h} reverted on-chain.`);
+    return h;
+  };
+
+  const doSet = async () => {
+    setErr(''); setDone(''); setBusy('set');
+    try {
+      const info = resolved ?? (await loadPair(input));
+      await sendSetMetadata(info.curve, newUri, 'Set creator metadata');
+      setDone(`Creator metadata updated for token ${info.token}. Reloading the launch cards will pick up the new artwork.`);
+      setResolved({ ...info, currentUri: newUri.trim() });
+    } catch (e) { setErr(explainFailure(e)); }
+    setBusy('');
+  };
+
+  const doSetRantau = async () => {
+    setErr(''); setDone(''); setBusy('rantau');
+    try {
+      await sendSetMetadata(RANTAU.curve, RANTAU.metadataURI, 'Set RANTAU creator metadata');
+      setInput(RANTAU.token);
+      setNewUri(RANTAU.metadataURI);
+      setResolved({ token: RANTAU.token, curve: RANTAU.curve, creator: RANTAU.creator, currentUri: RANTAU.metadataURI });
+      setDone('RANTAU creator metadata is set on-chain. Its card artwork now resolves from the on-chain pointer as well as this site.');
+    } catch (e) { setErr(explainFailure(e)); }
+    setBusy('');
+  };
+
+  return (
+    <section className="card" id="creator-tools">
+      <h2>Creator tools — token image &amp; metadata</h2>
+      <p className="muted">Already launched a token without artwork? Point its creator metadata at a hosted JSON (with an <code>image</code> field) and every RantauPad card will pick the artwork up. On-chain this calls the V4 factory&apos;s <code>setCreatorMetadataURI(curve, uri)</code> — the factory resolves your token to its curve for you here. Only the token&apos;s creator can set it; anyone else&apos;s transaction reverts.</p>
+
+      {isRantauCreator && (
+        <div className="creator-special">
+          <img src={`${import.meta.env.BASE_URL}${RANTAU.imagePath}`} alt="RANTAU token logo" width={72} height={72} />
+          <div className="grow">
+            <strong>Your proof token: {RANTAU.name} ({RANTAU.symbol})</strong>
+            <p className="muted">You are connected as RANTAU&apos;s creator. One click sets its creator metadata to the metadata hosted by this site — logo included:</p>
+            <p className="mono uri-preview">{RANTAU.metadataURI}</p>
+          </div>
+          <button className="btn gold" onClick={doSetRantau} disabled={busy !== '' || wrongChain}>
+            {busy === 'rantau' ? 'Confirm in wallet…' : 'Set RANTAU image metadata'}
+          </button>
+        </div>
+      )}
+
+      <div className="row">
+        <label className="lbl grow">Token address (curve address also works)
+          <input className="input grow mono" value={input} onChange={(e) => setInput(e.target.value)} placeholder="0x… token address" />
+        </label>
+        <button className="btn ghost" onClick={doLoad} disabled={busy !== ''}>{busy === 'load' ? 'Loading…' : 'Load token'}</button>
+      </div>
+      <div className="row">
+        <label className="lbl grow">New metadata URI
+          <input className="input grow mono" value={newUri} onChange={(e) => setNewUri(e.target.value)} placeholder="https://…/metadata.json or ipfs://…" />
+        </label>
+      </div>
+      {resolved && (
+        <div className="grid">
+          <KV k="Token" v={resolved.token} link={explorerAddr(resolved.token)} />
+          <KV k="Curve" v={resolved.curve} link={explorerAddr(resolved.curve)} />
+          <KV k="Creator" v={resolved.creator} link={explorerAddr(resolved.creator)} />
+          <KV k="Current creator metadata URI" v={resolved.currentUri || '(empty — no artwork pointer set yet)'} link={resolved.currentUri ? normalizeUri(resolved.currentUri) : undefined} />
+        </div>
+      )}
+      {wallet && resolved && wallet.address.toLowerCase() !== resolved.creator.toLowerCase() && (
+        <p className="err">Connected wallet {shortAddr(wallet.address)} is not this token&apos;s creator ({shortAddr(resolved.creator)}). Setting metadata would revert.</p>
+      )}
+      {wrongChain && <p className="err">Wallet is on chain {wallet.chainId} — switch to GIWA Sepolia (91342) to set metadata.</p>}
+      {err && <p className="err">{err}</p>}
+      {done && <p className="ok-text">{done}</p>}
+      <div className="row">
+        <button className="btn gold" onClick={doSet} disabled={!wallet || busy !== '' || wrongChain}>
+          {!wallet ? 'Connect wallet to set metadata' : busy === 'set' ? 'Confirm in wallet…' : 'Set creator metadata'}
+        </button>
+      </div>
     </section>
   );
 }

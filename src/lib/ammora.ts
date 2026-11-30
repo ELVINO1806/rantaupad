@@ -39,6 +39,19 @@ export const REGISTRY = LAUNCH.configRegistry as Address;
 export const WETH = deployment.contracts.tokens.wrappedNative as Address;
 export const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 
+export const SITE_URL = 'https://elvino1806.github.io/rantaupad';
+export const RANTAU = {
+  name: 'RANTAU',
+  symbol: 'RTU',
+  token: '0x065Cb02B6D3Ea8cb77a1aC201709B56DaBb60DD3' as Address,
+  curve: '0xcBeB6A0D5ab4E09d6880c10f0C7362e8AA3B8C89' as Address,
+  creator: '0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2' as Address,
+  launchTx: '0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f' as Hex,
+  metadataURI: `${SITE_URL}/metadata/rtu.json`,
+  imageURI: `${SITE_URL}/tokens/rtu.svg`,
+  imagePath: 'tokens/rtu.svg',
+} as const;
+
 // Hard-blocked Config (docs graduation-readiness notice): can sell all base
 // inventory and fail migration. Never use for new launches, even if enabled.
 export const BLOCKED_CONFIG = {
@@ -152,6 +165,9 @@ export interface Launch {
   txHash: Hex;
   name?: string;
   symbol?: string;
+  timestamp?: bigint;
+  imageUrl?: string;
+  graduation?: Graduation;
 }
 
 const launchCreatedEvent = parseAbiItem(
@@ -189,6 +205,34 @@ export async function loadTokenMeta(token: Address): Promise<{ name: string; sym
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: 'decimals' }),
   ]);
   return { name, symbol, decimals };
+}
+
+/**
+ * Creator metadata lives on the V4 factory and is keyed by curve, not by the
+ * ERC-20 address: creatorMetadataURI(curve) / setCreatorMetadataURI(curve, uri).
+ */
+export async function loadCreatorMetadataURI(curve: Address): Promise<string> {
+  return publicClient.readContract({
+    address: FACTORY, abi: ammoraLaunchFactoryV4Abi, functionName: 'creatorMetadataURI', args: [curve],
+  });
+}
+
+/** Resolve a token address to its curve, or a curve address to its token. */
+export async function resolveTokenCurvePair(input: Address): Promise<{ token: Address; curve: Address }> {
+  const curve = await publicClient.readContract({
+    address: FACTORY, abi: ammoraLaunchFactoryV4Abi, functionName: 'curveForToken', args: [input],
+  });
+  if (curve.toLowerCase() !== ZERO.toLowerCase()) return { token: input, curve };
+  const token = await publicClient.readContract({
+    address: FACTORY, abi: ammoraLaunchFactoryV4Abi, functionName: 'tokenForCurve', args: [input],
+  });
+  if (token.toLowerCase() !== ZERO.toLowerCase()) return { token, curve: input };
+  throw new Error('That address is not a token or curve registered by the Ammora V4 factory.');
+}
+
+export async function loadBlockTimestamp(blockNumber: bigint): Promise<bigint> {
+  const block = await publicClient.getBlock({ blockNumber });
+  return block.timestamp;
 }
 
 export interface CurveState {
@@ -233,14 +277,28 @@ export interface Graduation {
   state: 'Trading' | 'ReadyToMigrate' | 'Migrated';
 }
 
-export function graduationOf(s: CurveState): Graduation {
-  const migrated = s.canonicalPool.toLowerCase() !== ZERO.toLowerCase();
-  const usesQuoteThreshold = s.migrationQuoteThreshold > 0n;
-  const current = s.quoteReserve;
-  const target = s.migrationQuoteThreshold;
+export function graduationFromValues(quoteReserve: bigint, migrationQuoteThreshold: bigint, canonicalPool: Address): Graduation {
+  const migrated = canonicalPool.toLowerCase() !== ZERO.toLowerCase();
+  const usesQuoteThreshold = migrationQuoteThreshold > 0n;
+  const current = quoteReserve;
+  const target = migrationQuoteThreshold;
   const progressBps = usesQuoteThreshold && target > 0n ? (current * 10000n) / target : 0n;
   const state = migrated ? 'Migrated' : usesQuoteThreshold && current >= target ? 'ReadyToMigrate' : 'Trading';
   return { usesQuoteThreshold, current, target, progressBps, state };
+}
+
+export function graduationOf(s: CurveState): Graduation {
+  return graduationFromValues(s.quoteReserve, s.migrationQuoteThreshold, s.canonicalPool);
+}
+
+/** Lightweight card read: only the three pool values a graduation bar needs. */
+export async function loadLaunchGraduation(curve: Address): Promise<Graduation> {
+  const read = (functionName: string) =>
+    publicClient.readContract({ address: curve, abi: ammoraLaunchPoolV4Abi, functionName: functionName as never });
+  const [quoteReserve, migrationQuoteThreshold, canonicalPool] = await Promise.all([
+    read('quoteReserve'), read('migrationQuoteThreshold'), read('canonicalPool'),
+  ]);
+  return graduationFromValues(quoteReserve as bigint, migrationQuoteThreshold as bigint, canonicalPool as Address);
 }
 
 export interface SwapQuote { amountOut: bigint; amountLeft: bigint; fee: bigint; nextSqrtPrice: bigint }

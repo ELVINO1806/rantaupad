@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RANTAU token logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d2b1f"/>
+      <stop offset="0.55" stop-color="#071711"/>
+      <stop offset="1" stop-color="#04100b"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3d67b"/>
+      <stop offset="0.5" stop-color="#d4af37"/>
+      <stop offset="1" stop-color="#9a7a1e"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="56" fill="none" stroke="#d4af37" stroke-opacity="0.4" stroke-width="4"/>
+
+  <!-- Perahu rantau: a small sailing boat riding above the letter -->
+  <g transform="translate(0,-6)">
+    <path d="M256 74 L256 176 L322 176 Z" fill="url(#gold)"/>
+    <path d="M242 104 L242 176 L186 176 Z" fill="#10b981"/>
+    <rect x="250" y="66" width="10" height="116" rx="5" fill="#f3d67b"/>
+    <path d="M164 190 Q256 224 348 190 L330 220 Q256 244 182 220 Z" fill="url(#gold)"/>
+  </g>
+
+  <!-- The R of Rantau -->
+  <text x="256" y="392" text-anchor="middle"
+        font-family="Arial, Helvetica, sans-serif" font-size="238" font-weight="900"
+        fill="url(#gold)" letter-spacing="-4">R</text>
+
+  <!-- Sea waves of the rantau crossing -->
+  <path d="M48 420 Q104 396 160 420 T272 420 T384 420 T496 420 L496 512 L48 512 Z" fill="url(#sea)" opacity="0.9"/>
+  <path d="M48 448 Q112 424 176 448 T304 448 T432 448 T512 440 L512 512 L48 512 Z" fill="#0b3527" opacity="0.95"/>
+  <path d="M48 420 Q104 396 160 420 T272 420 T384 420 T496 420" fill="none" stroke="#f3d67b" stroke-width="6" stroke-linecap="round"/>
+</svg>

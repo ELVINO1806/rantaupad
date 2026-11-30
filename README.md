@@ -9,7 +9,8 @@ RantauPad is a working launchpad for the Ammora Builder Mission (Season 2). It r
 ## What it does
 
 - **Live network panel (keyless)** — reads the Ammora deployment from the SDK catalog (`giwaSepoliaAutoRouteDeployment`) and verifies the V4 core bindings on-chain with the SDK's `verifyAmmoraV4CoreAtBlock`. Shows chain, block, slot, LaunchFactory, ConfigRegistry, FirstBuyExecutor, GraduationAdapter, WETH, and how many Configs are registered.
-- **Latest launches** — scans `LaunchCreated` events from the Ammora V4 LaunchFactory backwards in bounded 2,000-block chunks (never a full-history scan), enriches each with the token's on-chain name/symbol, and supports **search** (name, symbol, addresses, creator, Config ID) and **sort** (newest/oldest block).
+- **Latest launches as token cards** — scans `LaunchCreated` events from the Ammora V4 LaunchFactory backwards in bounded 2,000-block chunks (never a full-history scan), and renders a pump.fun-style card grid: token artwork, name/symbol, short addresses, Config ID, a per-card **graduation progress bar**, a **Fresh** badge for launches under 30 minutes old, and a Trade button that loads the curve below. Supports **search** (name, symbol, addresses, creator, Config ID) and **sort** (newest/oldest block). A scrolling **activity ticker** under the hero reuses the same scan — no extra RPC calls.
+- **Token images from on-chain metadata** — each card resolves artwork from the token's metadata pointers: first `creatorMetadataURI(curve)` on the V4 factory, then the `metadataURI` from its `LaunchCreated` event. URIs may be `https://`, `ipfs://` (resolved through a public gateway), or `data:application/json`; the JSON's `image` field may itself be https or ipfs. Results are cached per token, and any token whose metadata is missing or unreachable gets a **deterministic generated avatar** (hash-gradient + symbol initials), so every card always has a visual.
 - **Graduation Readiness Meter** — for any selected curve, reads live curve state through the SDK's V4 pool ABI (`quoteReserve`, `migrationQuoteThreshold`, `canonicalPool`, status) and shows reserve progress toward graduation. **ReadyToMigrate** and **Migrated** are shown as separate states; price-triggered curves (threshold = 0) say so honestly instead of showing a fake meter.
 - **Create Token** — loads any registry Config live (quote token, partner, pool creation fee, supply, graduation threshold), shows a **Fee Split Preview** (Creator vs Partner from the Config's `creatorShareOfNonProtocolBps`), and gates the launch behind a **Safety Launch Checklist**:
   - Config is **not** the blocked Config #6 (Registry `0x6d043014972b87406C4757a5f2d655A24e0b0aF9`, Config 6, hash `0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667`) — hard-blocked per the docs graduation-readiness notice;
@@ -17,10 +18,21 @@ RantauPad is a working launchpad for the Ammora Builder Mission (Season 2). It r
   - quote asset is honestly WETH, and the user acknowledges native ETH only pays gas + the pool creation fee;
   - name/symbol filled; wallet on chain 91342.
   The plan (predicted token + curve via the SDK's `getAmmoraV4PredictedLaunchAtBlock`, exact native value) is reviewed before the wallet is asked to sign `createLaunch` on the V4 factory.
+  - **Token image at launch:** the form takes an optional **Token image URL** with a live preview and builds the token metadata JSON `{name, symbol, description, image}` for you. Two modes: **Data URI** (default when an image is set) base64-encodes that JSON into a `data:application/json` URI used as the launch metadata URI — instant, no hosting or IPFS account needed (the JSON travels inside the URI; the image file itself still lives at the URL you provide); or **Manual URI**, where you paste a metadata URI you already host.
+- **Creator Tools** — for tokens that already launched: enter a token address (a curve address also works — the factory resolves the pair via `curveForToken`/`tokenForCurve`), see its creator and current `creatorMetadataURI`, and set a new one through your wallet via the factory's `setCreatorMetadataURI(curve, uri)`. Only the token's creator can do this on-chain; anyone else's transaction reverts, and the panel says so before and after the attempt.
 - **Buy / Sell** — quote first through the curve's `quoteExactInput`, minimum-out computed with bigint slippage math, then — only on confirm — an exact-amount ERC-20 approval (never unlimited) if allowance is short, followed by `swapExactInput` through the user's wallet.
-- **Proof section** — SDK version, chain, docs and explorer links, and the session's transaction hashes with explorer links.
+- **Proof section** — SDK version, chain, docs and explorer links, the session's transaction hashes with explorer links, and a permanent **proof launch**: **RANTAU (RTU)**, launched from this app through the V4 factory (Config #115) — token `0x065Cb02B6D3Ea8cb77a1aC201709B56DaBb60DD3`, curve `0xcBeB6A0D5ab4E09d6880c10f0C7362e8AA3B8C89`, creator `0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2`, launch tx `0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f`. Its logo (`public/tokens/rtu.svg`) and metadata (`public/metadata/rtu.json`) are hosted by this site; when the creator wallet is connected, Creator Tools shows a one-click card that points RANTAU's on-chain creator metadata at that hosted JSON.
+- **Share-ready** — full Open Graph / Twitter card tags with a 1200×630 share image (`public/og.png`), so the site link renders as a proper card when posted to X.
 
 All execution-critical values are `bigint` end to end; floats are never used for money math (display formatting only).
+
+## Reviewer guide
+
+Verify RantauPad in 3 steps:
+
+1. **Check the live panel.** The network section reads the Ammora deployment from the SDK catalog and verifies the V4 core bindings on-chain — live chain state, not screenshots.
+2. **Open the proof launch.** Follow the RANTAU launch transaction in the Proof section (also linked above): a real `createLaunch` from this app, with its token and curve on the GIWA explorer.
+3. **Try a testnet trade.** Connect a wallet on GIWA Sepolia (91342), pick any launch card, and buy a tiny amount on its curve — quotes, exact-amount approvals, and the swap are all built by the app.
 
 ## Run locally
 
@@ -42,13 +54,14 @@ Production build:
 npm run build         # outputs dist/ with relative base './' for GitHub Pages subpaths
 ```
 
-Deploy: push to `main` — `.github/workflows/deploy.yml` builds and publishes to GitHub Pages.
+Deploy: the live site is published to GitHub Pages from the `gh-pages` branch (a local production build of `main`). A GitHub Actions workflow for the same job exists but is currently held outside the repo, because the automation token on the build machine lacks the `workflow` OAuth scope needed to push workflow files; publishing `dist/` to `gh-pages` is the equivalent path and is what the live site uses.
 
 ## Architecture
 
-- `src/lib/ammora.ts` — SDK integration: deployment catalog, V4 core verification, Config reads via `ammoraLaunchConfigRegistryV4Abi`, launch event scanning, curve state/quote via `ammoraLaunchPoolV4Abi`, predicted launches, graduation math.
+- `src/lib/ammora.ts` — SDK integration: deployment catalog, V4 core verification, Config reads via `ammoraLaunchConfigRegistryV4Abi`, launch event scanning, curve state/quote via `ammoraLaunchPoolV4Abi`, predicted launches, graduation math, and the factory's creator-metadata reads (`creatorMetadataURI`, `curveForToken`, `tokenForCurve`).
+- `src/lib/metadata.ts` — token metadata resolution: URI normalization (https / ipfs / data:), JSON fetching + parsing, per-token image cache, the Create Token data-URI builder, and the deterministic generated-avatar palette.
 - `src/lib/wallet.ts` — wallet connection via `window.ethereum` (connect, switch/add GIWA Sepolia, balance), transaction sending and receipt waiting. The wallet is the only signer; RantauPad never sees a private key.
-- `src/App.tsx` — UI: header/wallet, live network, launches, curve inspector (meter + trade), create token (checklist + fee preview), proof.
+- `src/App.tsx` — UI: header/wallet, hero + activity ticker, live network, launch card grid, curve inspector (meter + trade), create token (checklist + fee preview + image/metadata modes), creator tools, proof + reviewer guide.
 - `scripts/verify-deployment.mjs` — the same keyless checks as the live panel, runnable in CI/terminal.
 
 Example operator wallet referenced in planning docs (Config owner example, **not** used by this app for any transaction): `0xd4862fc3c5f156791d48f2d5e90923c2eca0f1a2`.
@@ -60,7 +73,9 @@ Example operator wallet referenced in planning docs (Config owner example, **not
 - **First buy / settlement asset:** trades and first buys settle in **WETH**; native ETH covers gas and the pool creation fee only. The UI never relabels WETH as ETH.
 - **Public RPC latency:** the public GIWA RPC can take >10 s per call from some regions; reads use a 60 s timeout and the launches scan is chunked, but first paint can be slow on a cold connection.
 - **Bundle size:** the production JS chunk is ~666 kB (the SDK is comprehensive); acceptable for a testnet demo, code-splitting is future work.
-- Token metadata URIs are passed through to the factory as given; RantauPad does not host or fetch metadata content.
+- Launch metadata URIs are passed through to the factory as given. Card artwork is fetched client-side from the metadata pointers, so a metadata host without CORS headers can make an image fall back to the generated avatar even though the URI is valid; ipfs resolution depends on the public gateway.
+- In Create Token's Data-URI mode only the metadata JSON is embedded on-chain (as the launch metadata string); the image bytes are not — the image stays hosted at the URL provided. Very long data URIs (e.g. an embedded `data:image` picture) make for large launch calldata and are not recommended.
+- Creator metadata is keyed by **curve** on the factory (`setCreatorMetadataURI(curve, uri)`), not by token address; Creator Tools resolves the pair for you.
 - No graduation/migration execution button: the meter reports state; migration itself is intentionally out of scope for this submission.
 
 ## Credits
