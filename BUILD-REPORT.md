@@ -139,3 +139,12 @@ Screenshot user 11:05 WIB: panel "Live network — GIWA Sepolia" menampilkan err
 ### Artwork RANTAU baru
 - Gambar token RANTAU diganti artwork tema anak rantau (perahu layar emas + matahari terbit + rumah gadang, emerald–emas): sumber WebP 1600×1600 dikonversi ke **`public/tokens/rtu.png` (512×512, 239 KB)**.
 - Field `image` di `public/metadata/rtu.json` kini menunjuk ke `https://elvino1806.github.io/rantaupad/tokens/rtu.png`. **URL metadata JSON tidak berubah**, jadi pointer on-chain (`creatorMetadataURI`) yang akan diset user tetap valid — tidak perlu tanda tangan ulang. `rtu.svg` lama tetap ada; referensi artwork di kode (`RANTAU.imagePath`/`imageURI`, hero, Creator Tools, fallback resolver) kini memakai PNG baru.
+
+### Build + deploy + verifikasi live (v2.1)
+- `npm run build` **lolos** (455 modul; JS `index-BlhG1n2R.js` 685,33 kB / gzip 201,74 kB; CSS `index-YPlfUp9g.css`). `npm run lint`: 0 error (5 warnings).
+- Commit kode main: `3947347` · Deploy gh-pages: `7f98a54` (jalur sama seperti v1/v2 — build lokal, `dist/` ke branch `gh-pages`, tanpa file workflow).
+- Bukti live (HTTP langsung, sesudah Pages built):
+  - `/` → 200 dan memuat bundle v2.1 `assets/index-BlhG1n2R.js`; bundle live mengandung penanda: "RantauPad v2.1", "Last verified at block", "Retry now", "Could not refresh just now", "Technical details", "tokens/rtu.png".
+  - `tokens/rtu.png` → **200, 239.452 byte, image/png**.
+  - `metadata/rtu.json` → 200, field `image` = `https://elvino1806.github.io/rantaupad/tokens/rtu.png` persis.
+  - Jalur data menuju status LIVE dibuktikan dari Node dengan transport antrean yang sama persis seperti di bundle (chainId 91342, burst 24× + 16× tanpa satu pun 429, `nextConfigId` = 133). Render browser penuh tidak dijalankan di tahap ini — verifikasi visual final tetap saat user membuka halaman (hard-refresh) dan, bila mau, mengklik "Set RANTAU image metadata" dengan wallet creator.
