@@ -194,3 +194,7 @@ Di kartu terpin RANTAU, nama dan simbol pecah per dua huruf secara vertikal ("RA
 ### Verifikasi
 - `npm run build` **lolos**; `npm run lint`: 0 error (5 warnings, sama seperti v2.1/v2.2).
 - Uji visual fixture statis (markup + CSS hasil build persis, lebar kartu ≈252px, headless Chrome): nama "RANTAU" utuh satu baris, "RTU" + alamat satu baris, badge satu baris di atas header, tidak ada teks yang pecah vertikal. Render browser penuh halaman live tidak dijalankan dari sisi agent (halaman RPC-lambat, sama seperti v2.1/v2.2) — verifikasi visual final saat user hard-refresh.
+
+### Build + deploy + verifikasi live (v2.3)
+- Commit kode main: `c400e51` · Deploy gh-pages: `c666655`. Jalur sama: build lokal, `dist/` ke branch `gh-pages` (`.nojekyll` dipertahankan), tanpa file workflow.
+- Bukti live (HTTP langsung, sesudah Pages built): `/` memuat bundle v2.3 `assets/index-BdALUQ3k.js` (687.023 byte tersaji, sama persis dengan build lokal); bundle mengandung penanda "RantauPad v2.3" dan "token-metaline"; CSS live `index-BW4nvtIO.css` mengandung kelas baru `token-metaline-time`.
