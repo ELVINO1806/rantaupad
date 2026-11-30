@@ -148,3 +148,30 @@ Screenshot user 11:05 WIB: panel "Live network — GIWA Sepolia" menampilkan err
   - `tokens/rtu.png` → **200, 239.452 byte, image/png**.
   - `metadata/rtu.json` → 200, field `image` = `https://elvino1806.github.io/rantaupad/tokens/rtu.png` persis.
   - Jalur data menuju status LIVE dibuktikan dari Node dengan transport antrean yang sama persis seperti di bundle (chainId 91342, burst 24× + 16× tanpa satu pun 429, `nextConfigId` = 133). Render browser penuh tidak dijalankan di tahap ini — verifikasi visual final tetap saat user membuka halaman (hard-refresh) dan, bila mau, mengklik "Set RANTAU image metadata" dengan wallet creator.
+
+---
+
+## v2.2 — Pin proof launch RANTAU + prioritas enrichment + label live feed
+
+Date: 2026-11-30 (Asia/Jakarta)
+
+### Masalah
+GIWA Sepolia dibanjiri launch bot: puluhan token Config #114 terbit dalam ±200 blok. Jendela scan mundur RantauPad (12 launch / 6 chunk × 2.000 blok) penuh oleh launch bot sebelum mencapai RANTAU (block 42664943 — saat pemeriksaan sudah 2.310 blok di belakang head 42667253), sehingga kartu token bukti tenggelam dari grid Latest Launches. Kartu lama juga lama menampilkan "Loading…" karena enrichment-nya antre di belakang kartu-kartu baru.
+
+### Perbaikan
+1. **Kartu RANTAU terpin selalu di posisi pertama** dengan badge **"Proof launch"** (badge emas + aksen border emas pada kartu). Di `loadLaunches`: bila RANTAU ada di hasil scan, item-nya ditandai `pinned`; bila tidak, diambil dengan bacaan terarah `fetchPinnedLaunch()` (baru di `src/lib/ammora.ts`) — `resolveTokenCurvePair` (`curveForToken`/`tokenForCurve`) + `getLogs LaunchCreated` pada satu blok launch yang diketahui (42664943, disimpan sebagai `RANTAU.launchBlock`) dengan filter token terindeks — total 2 bacaan terpace, tanpa rescan, tanpa duplikat. Partisi pinned-first diterapkan sesudah sort di memo `filtered`, jadi pin bertahan di urutan pertama pada kedua arah sort.
+2. **Prioritas enrichment**: urutan enrichment kini = kartu terpin → 6 kartu teratas → sisanya (tetap satu per satu lewat antrean RPC). Gambar token untuk kartu terpin + 6 teratas kini di-resolve **eager** (prop `eager` di `TokenAvatar`); kartu lain tetap lazy via IntersectionObserver seperti v2.1.
+3. **Label live feed** di atas grid: "{N} launches in the current scan window · Live feed — new launches appear automatically" dengan titik live berdenyut (hormati `prefers-reduced-motion`) — banjir launch bot terbaca sebagai feed yang hidup, bukan bug.
+
+### Verifikasi jalur data (Node, RPC publik live, sebelum build)
+- `curveForToken(0x065Cb02B6D3Ea8cb77a1aC201709B56DaBb60DD3)` = `0xcBeB6A0D5ab4E09d6880c10f0C7362e8AA3B8C89` (persis curve RANTAU).
+- `getLogs LaunchCreated` di blok 42664943 dengan filter token → tepat **1 log**: curve sama, creator `0xD486…f1A2`, Config **115**, tx `0x8fcf90a8…f412f` (persis `RANTAU.launchTx`), metadataURI kosong (gambar tetap ter-resolve dari pointer creator/site seperti sebelumnya).
+
+### Build + deploy + verifikasi live (v2.2)
+- `npm run build` **lolos** (455 modul; JS `index-D3dt10w9.js` 686,76 kB / gzip 202,15 kB; CSS `index-BQ9JAuFm.css`). `npm run lint`: 0 error (5 warnings, sama seperti v2.1).
+- Commit kode main: `bf5a6bc` · Deploy gh-pages: `f556d36` (+ `5d02171` restore `.nojekyll` yang sempat terhapus saat bersih-bersih worktree deploy — kini kembali persis seperti deploy sebelumnya). Jalur sama: build lokal, `dist/` ke branch `gh-pages`, tanpa file workflow.
+- Bukti live (HTTP langsung, sesudah Pages built):
+  - `/` → 200 dan memuat bundle v2.2 `assets/index-D3dt10w9.js` (686.763 byte tersaji, sama dengan build lokal).
+  - Bundle live mengandung penanda: "Proof launch", "RantauPad v2.2", "Live feed — new launches appear automatically", "launches in the current scan window", "tokens/rtu.png".
+  - `tokens/rtu.png` → **200, 239.452 byte** (tidak berubah).
+  - Render browser penuh tidak dijalankan dari sisi agent; jalur data pin dibuktikan via probe Node di atas dengan bacaan yang sama persis seperti yang dijalankan bundle. Verifikasi visual final saat user hard-refresh halaman: kartu RANTAU harus tampil pertama dengan badge "Proof launch".
