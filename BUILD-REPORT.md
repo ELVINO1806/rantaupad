@@ -219,3 +219,24 @@ Grid Latest Launches tampak "bolong": satu baris hanya berisi 1 kartu (Pulse 286
 ### Build + deploy + verifikasi live (v2.4)
 - Commit kode main: `4b76e1e` · Deploy gh-pages: `5c5ca49`. Jalur sama: build lokal, `dist/` ke branch `gh-pages` (`.nojekyll` dipertahankan), tanpa file workflow. Catatan proses: staging deploy sempat terhenti oleh flag pemeriksaan risiko sistem; user memberi persetujuan eksplisit ("gas cok selagi aman", 30 Nov 2026 11:47 WIB) dan staging yang sudah ter-stage diselesaikan apa adanya (commit dari worktree gh-pages yang sama).
 - Bukti live (HTTP langsung, sesudah Pages built): `/` memuat bundle v2.4 `assets/index-D8kP-Nnw.js` (687.245 byte tersaji); bundle live mengandung penanda "RantauPad v2.4" dan teks empty state baru "No launches match your search".
+
+## v2.5 — Bukti perdagangan RANTAU permanen (Proof trades + tabel on-chain + screenshot asli)
+
+Konteks: misi Builder Mission sudah disubmit user sendiri (30 Nov 2026 11:49 WIB). v2.5 memperkuat halaman bukti untuk reviewer: perdagangan RANTAU yang sebelumnya hanya tercatat di riwayat sesi kini permanen di website + README.
+
+### Perubahan
+1. **Website — sub-bagian "RANTAU proof trades"** di section Proof (sesudah grid proof launch, sebelum reviewer guide): 6 entri rapi (label + hash singkat + link explorer): Launch (createLaunch), Creator metadata set (token image), Buy — WETH approval, Buy — 0.00001 WETH → 580,230.14 RTU, Sell — 100 RTU (#1), Sell — 100 RTU (#2). Isi Proof yang lama tidak dihapus. Penanda versi → "RantauPad v2.5".
+2. **README — tabel "On-chain proof"** baru (sesudah Reviewer guide): hash PENUH + link explorer untuk keenam transaksi di atas (launch, metadata, approve, buy, sell x2), plus alamat token/curve/creator. Gambar atas README diganti dari placeholder ke `docs/screenshot.png`.
+3. **Screenshot asli** `docs/screenshot.png` (1280px): render build v2.5 yang ter-deploy. Catatan jujur: browser headless di VM ini tidak bisa menembus proxy egress ke situs live (ERR_TUNNEL_CONNECTION_FAILED, pola sama seperti v2.1–v2.3), jadi screenshot diambil dari `dist/` hasil build yang sama persis dengan yang ter-deploy (nama + isi bundle live sudah diverifikasi identik: `index-CkSC1YC-.js`) yang disajikan lokal. Panel live tampil dalam keadaan memuat ("Refreshing…" / "Scanning…") karena RPC tidak terjangkau dari browser VM — apa adanya, tidak dipalsukan.
+
+### Data on-chain (terverifikasi, GIWA Sepolia, semua status ok)
+- Launch: 0x8fcf90a8c39874ace54ba93c53f41dbf6e4bfeefdf8e02e9065ad5def09f412f
+- Set creator metadata: 0x3afb7815a49ef7ac5b4642ba04ea6da7215ee169b0f0088c4e9ea905a8a754d0
+- Buy approve: 0x755c4de5784794991852ada0ce071677f6e3a5eb96e3eb86226fa1e08628ed71 · Buy swap: 0xf45d244f012e7bbc59b4f0f58b8d1d9abb738547a6d387f9802bd5c2909fbd3c
+- Sell 100 RTU #1: 0x9398c5c59b1836e155f8cc8d8bd46210daff61a1bec45e481bebcca8bf96bd30 · Sell 100 RTU #2: 0xcee96f5b6ccf2bf0917f700a2cbf397543818e88c314ee8b6245db388d30d79a
+
+### Build + deploy + verifikasi live (v2.5)
+- `npm run build` **lolos** (JS `index-CkSC1YC-.js` 687 kB).
+- Commit main: kode `56f6925` (App.tsx + README), laporan+screenshot commit sesudahnya. Deploy gh-pages: `38774b2` (jalur sama: build lokal → `dist/` ke branch `gh-pages`, `.nojekyll` dipertahankan, tanpa file workflow).
+- Bukti live (HTTP langsung): `/` → 200 memuat bundle v2.5 `assets/index-CkSC1YC-.js`; bundle live mengandung penanda "RantauPad v2.5", "proof trades", dan label buy "580,230.14 RTU".
+- Tidak ada transaksi wallet, post X, atau submit form yang dilakukan.
