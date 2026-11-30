@@ -65,18 +65,27 @@ export default function App() {
     setLoadingLaunches(true); setLaunchErr('');
     try {
       const list = await fetchLatestLaunches(12, 6);
+      // Render the scan results immediately: every card is a complete
+      // placeholder from its LaunchCreated event (generated avatar, token /
+      // curve / creator addresses, Config, block) and enrichment fills the
+      // name, artwork and graduation in place — the grid never waits empty.
       // Pin the RantauPad proof launch (RANTAU): the Config #114 bot flood
       // can push it thousands of blocks out of the scan window, so when it is
-      // not in the scan it is fetched with two targeted reads and merged in.
+      // not in the scan it is fetched with two targeted reads and merged in
+      // afterwards, without holding up the first paint of the scan results.
       const inScan = list.findIndex((l) => l.token.toLowerCase() === RANTAU.token.toLowerCase());
       let merged = list;
       if (inScan >= 0) {
         merged = list.map((l, i) => (i === inScan ? { ...l, pinned: true } : l));
+        setLaunches(merged);
       } else {
+        setLaunches(list);
         const pinnedLaunch = await fetchPinnedLaunch();
-        if (pinnedLaunch) merged = [pinnedLaunch, ...list];
+        if (pinnedLaunch) {
+          merged = [pinnedLaunch, ...list];
+          setLaunches(merged);
+        }
       }
-      setLaunches(merged);
       // Enrich one launch at a time — every read is paced by the RPC queue,
       // and firing all cards at once is what tripped the rate limit in v2.
       // Priority order: the pinned proof launch first, then the 6 newest
@@ -152,7 +161,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2.3 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v2.4 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -247,13 +256,22 @@ export default function App() {
             {launches.length} launches in the current scan window · Live feed — new launches appear automatically
           </p>
         )}
-        <div className="token-grid">
-          {filtered.map((l, i) => (
-            <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} priority={l.pinned === true || i < 6} />
-          ))}
-          {!loadingLaunches && filtered.length === 0 && <p className="muted">No launches found in the scanned range.</p>}
-          {loadingLaunches && filtered.length === 0 && <p className="muted">Scanning the factory for launches…</p>}
-        </div>
+        {filtered.length > 0 && (
+          <div className="token-grid">
+            {filtered.map((l, i) => (
+              <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} priority={l.pinned === true || i < 6} />
+            ))}
+          </div>
+        )}
+        {loadingLaunches && launches.length === 0 && (
+          <div className="empty-state">Scanning the factory for launches…</div>
+        )}
+        {!loadingLaunches && launches.length === 0 && !launchErr && (
+          <div className="empty-state">No launches found in the scanned range. New launches appear here automatically — try Refresh in a moment.</div>
+        )}
+        {!loadingLaunches && launches.length > 0 && filtered.length === 0 && (
+          <div className="empty-state">No launches match your search.</div>
+        )}
       </section>
 
       <CurvePanel curveAddr={selectedCurve} onCurveChange={setSelectedCurve} wallet={wallet} recordTx={recordTx} />

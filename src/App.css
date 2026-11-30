@@ -129,7 +129,9 @@ a.btn { text-decoration: none; }
 @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .ticker-track { animation: none; } }
 
-.token-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr)); gap: 14px; margin-top: 12px; }
+.token-grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.token-grid > .token-card { flex: 1 1 252px; }
+.empty-state { margin-top: 12px; padding: 26px 18px; border: 1px dashed rgba(212, 175, 55, 0.35); border-radius: 14px; color: var(--muted); text-align: center; }
 .token-card {
   display: flex; flex-direction: column; gap: 12px; cursor: pointer; outline: none;
   background: linear-gradient(180deg, rgba(24, 34, 25, 0.6), rgba(9, 15, 12, 0.9));
@@ -196,6 +198,6 @@ a.btn { text-decoration: none; }
 }
 @media (max-width: 640px) {
   .card { padding: 16px; }
-  .token-grid { grid-template-columns: 1fr; }
+  .token-grid > .token-card { flex-basis: 100%; }
   .creator-special { align-items: flex-start; }
 }
