@@ -168,7 +168,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v3.0 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v3.1 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
