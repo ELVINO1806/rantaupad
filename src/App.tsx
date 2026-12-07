@@ -31,6 +31,7 @@ export default function App() {
   const [loadingLaunches, setLoadingLaunches] = useState(false);
   const [search, setSearch] = useState('');
   const [sortAsc, setSortAsc] = useState(false);
+  const [showAllLaunches, setShowAllLaunches] = useState(false);
   const [selectedCurve, setSelectedCurve] = useState('');
   const [txs, setTxs] = useState<TxRecord[]>([]);
 
@@ -168,7 +169,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v3.1 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v3.2 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -265,9 +266,16 @@ export default function App() {
         )}
         {filtered.length > 0 && (
           <div className="token-grid">
-            {filtered.map((l, i) => (
+            {filtered.slice(0, showAllLaunches ? filtered.length : 4).map((l, i) => (
               <LaunchCard key={l.txHash + l.token} launch={l} selected={selectedCurve === l.curve} onSelect={setSelectedCurve} priority={l.pinned === true || i < 6} />
             ))}
+          </div>
+        )}
+        {filtered.length > 4 && (
+          <div className="row">
+            <button className="btn ghost" onClick={() => setShowAllLaunches((s) => !s)}>
+              {showAllLaunches ? 'Show less' : `Show all ${filtered.length} launches`}
+            </button>
           </div>
         )}
         {loadingLaunches && launches.length === 0 && (
