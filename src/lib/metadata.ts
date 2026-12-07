@@ -101,6 +101,28 @@ async function resolveLaunchImageUncached(launch: Launch): Promise<string | unde
   return undefined;
 }
 
+/**
+ * Fetch a metadata JSON document (https / ipfs:// / data:application/json)
+ * and normalize its `image` field to a directly loadable URL. Used by the
+ * NFT market for collection metadata; returns undefined on any failure.
+ */
+export async function fetchMetadataJson(uri: string): Promise<TokenMetadataJson | undefined> {
+  if (!uri?.trim()) return undefined;
+  try {
+    const doc = await fetchJson(uri);
+    if (!doc || typeof doc !== 'object') return undefined;
+    const d = doc as TokenMetadataJson;
+    return {
+      name: typeof d.name === 'string' ? d.name : undefined,
+      symbol: typeof d.symbol === 'string' ? d.symbol : undefined,
+      description: typeof d.description === 'string' ? d.description : undefined,
+      image: imageFromMetadata(doc),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Resolve a launch's token image, cached per token address. */
 export function resolveLaunchImage(launch: Launch): Promise<string | undefined> {
   const key = launch.token.toLowerCase();

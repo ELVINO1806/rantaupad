@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { encodeFunctionData, isAddress, parseUnits, type Address, type Hex } from 'viem';
+import { encodeFunctionData, isAddress, parseEther, parseUnits, type Address, type Hex } from 'viem';
 import {
   BLOCKED_CONFIG, CHAIN_ID, EXPLORER, FACTORY, RANTAU, SDK_VERSION, WETH, ZERO,
   ammoraLaunchFactoryV4Abi, ammoraLaunchPoolV4Abi, erc20Abi,
   explorerAddr, explorerTx, fmtUnits, graduationOf, loadBlockTimestamp, loadConfig, loadCreatorMetadataURI, loadCurveState,
-  loadCachedDeploymentStatus, loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, fetchPinnedLaunch, predictLaunch, quoteCurve, readAllowance,
+  loadCachedDeploymentStatus, loadDeploymentStatus, loadLaunchGraduation, loadTokenMeta, fetchLatestLaunches, fetchPinnedLaunch, predictLaunch, publicClient, quoteCurve, readAllowance,
   rememberDeploymentStatus, resolveTokenCurvePair,
   shortAddr, type CurveState, type DeploymentStatus, type Launch, type LaunchConfig,
 } from './lib/ammora';
-import { avatarFor, buildDataMetadataUri, looksLikeUri, normalizeUri, resolveLaunchImage } from './lib/metadata';
+import { avatarFor, buildDataMetadataUri, fetchMetadataJson, looksLikeUri, normalizeUri, resolveLaunchImage, type TokenMetadataJson } from './lib/metadata';
+import {
+  GENESIS_COLLECTION, GENESIS_CREATE_TX, GENESIS_METADATA_URI, GENESIS_MINT1_TX, NFT_FACTORY, NFT_FACTORY_DEPLOY_TX,
+  loadCollection, loadCollectionAddresses, loadTotalMinted, nftCollectionAbi, nftFactoryAbi, wethWrapAbi,
+  type NftCollection,
+} from './lib/nft';
 import { connectWallet, fmtEth, hasWallet, refreshWallet, sendWalletTx, waitReceipt, type WalletState } from './lib/wallet';
 import './App.css';
 
@@ -153,7 +158,9 @@ export default function App() {
 
       <nav className="topnav" aria-label="Sections">
         <a href="#latest-launches">Launches</a>
+        <a href="#nft-market">NFT market</a>
         <a href="#curve-inspector">Trade</a>
+        <a href="#wrap-eth">Wrap ETH</a>
         <a href="#create-token">Create token</a>
         <a href="#creator-tools">Creator tools</a>
         <a href="#proof">Proof</a>
@@ -161,7 +168,7 @@ export default function App() {
 
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">RantauPad v2.5 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
+          <p className="eyebrow">RantauPad v3.0 · GIWA Sepolia · Ammora SDK {SDK_VERSION}</p>
           <h2 className="hero-title">Launch a market,<br />not just a <span className="gold-text">token.</span></h2>
           <p className="hero-sub">Real launches from the Ammora V4 factory, token artwork from on-chain metadata, a live graduation meter, and creator tools — all read from GIWA Sepolia, all signed only by your wallet.</p>
           <div className="hero-cta">
@@ -274,7 +281,9 @@ export default function App() {
         )}
       </section>
 
+      <NftMarket wallet={wallet} recordTx={recordTx} />
       <CurvePanel curveAddr={selectedCurve} onCurveChange={setSelectedCurve} wallet={wallet} recordTx={recordTx} />
+      <WrapEth wallet={wallet} recordTx={recordTx} />
       <CreateToken wallet={wallet} recordTx={recordTx} />
       <CreatorTools wallet={wallet} recordTx={recordTx} />
 
@@ -306,6 +315,16 @@ export default function App() {
           <KV k="Buy — 0.00001 WETH → 580,230.14 RTU" v="0xf45d244f…09fbd3c" link={explorerTx('0xf45d244f012e7bbc59b4f0f58b8d1d9abb738547a6d387f9802bd5c2909fbd3c')} />
           <KV k="Sell — 100 RTU (#1)" v="0x9398c5c5…6bd30" link={explorerTx('0x9398c5c59b1836e155f8cc8d8bd46210daff61a1bec45e481bebcca8bf96bd30')} />
           <KV k="Sell — 100 RTU (#2)" v="0xcee96f5b…0d79a" link={explorerTx('0xcee96f5b6ccf2bf0917f700a2cbf397543818e88c314ee8b6245db388d30d79a')} />
+        </div>
+        <h3>RantauPad NFT market — Rantau Sailors (SAIL)</h3>
+        <p className="muted">The NFT market below runs on RantauPad&apos;s own factory contract: no owner, no privileged functions, anyone can list a collection with one transaction. Its genesis collection is <strong>Rantau Sailors (SAIL)</strong>, created by the same creator wallet as RANTAU, and token #1 is already minted. Permanent links:</p>
+        <div className="grid">
+          <KV k="NFT factory (RantauFactory)" v={NFT_FACTORY} link={explorerAddr(NFT_FACTORY)} />
+          <KV k="Factory deploy transaction" v="0xcfcf1394…adf79" link={explorerTx(NFT_FACTORY_DEPLOY_TX)} />
+          <KV k="Genesis collection — Rantau Sailors (SAIL)" v={GENESIS_COLLECTION} link={explorerAddr(GENESIS_COLLECTION)} />
+          <KV k="Collection create transaction" v="0x56ec8ba5…1926d" link={explorerTx(GENESIS_CREATE_TX)} />
+          <KV k="Mint #1 transaction" v="0x05dd56bf…133ed" link={explorerTx(GENESIS_MINT1_TX)} />
+          <KV k="Collection metadata" v={GENESIS_METADATA_URI} link={GENESIS_METADATA_URI} />
         </div>
         <div className="reviewer-guide">
           <strong>Reviewer guide — verify RantauPad in 3 steps</strong>
@@ -911,6 +930,317 @@ function CreatorTools({ wallet, recordTx }: { wallet: WalletState | null; record
           {!wallet ? 'Connect wallet to set metadata' : busy === 'set' ? 'Confirm in wallet…' : 'Set creator metadata'}
         </button>
       </div>
+    </section>
+  );
+}
+
+/* ---------------- NFT market: RantauFactory collections ---------------- */
+
+interface CollectionCardData {
+  info: NftCollection;
+  meta?: TokenMetadataJson;
+}
+
+function NftMarket({ wallet, recordTx }: { wallet: WalletState | null; recordTx: (l: string, h: Hex) => void }) {
+  const [cards, setCards] = useState<CollectionCardData[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [err, setErr] = useState('');
+
+  const loadAll = useCallback(async () => {
+    setLoading(true); setErr('');
+    try {
+      const addresses = await loadCollectionAddresses();
+      // The genesis collection always leads the grid; the rest newest-first.
+      const genesis = addresses.filter((a) => a.toLowerCase() === GENESIS_COLLECTION.toLowerCase());
+      const rest = addresses.filter((a) => a.toLowerCase() !== GENESIS_COLLECTION.toLowerCase()).reverse();
+      setCards([]);
+      // One collection at a time: every read is paced by the RPC queue, and
+      // the grid fills in progressively instead of waiting on the slowest.
+      for (const address of [...genesis, ...rest]) {
+        try {
+          const info = await loadCollection(address);
+          setCards((prev) => [...prev.filter((c) => c.info.address !== info.address), { info }]);
+          fetchMetadataJson(info.metadataURI)
+            .then((meta) => {
+              if (meta) setCards((prev) => prev.map((c) => (c.info.address === info.address ? { ...c, meta } : c)));
+            })
+            .catch(() => undefined);
+        } catch { /* keep loading the rest of the grid */ }
+      }
+      setLoaded(true);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  const patchMinted = useCallback((address: Address, totalMinted: bigint) => {
+    setCards((prev) => prev.map((c) => (c.info.address === address ? { ...c, info: { ...c.info, totalMinted } } : c)));
+  }, []);
+
+  return (
+    <section className="card" id="nft-market">
+      <div className="row-between">
+        <h2>NFT Market</h2>
+        <button className="btn ghost" onClick={loadAll} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      </div>
+      <p className="muted">A small, friendly parody of the big NFT marketplaces — except every collection here lives on GIWA Sepolia testnet, and anyone can list their own with a single wallet signature (form below). Collections are read live from the <a href={explorerAddr(NFT_FACTORY)} target="_blank" rel="noreferrer">RantauFactory</a>: the factory has no owner and no privileged functions, so listings are automatic. Testnet only — these NFTs have no real value.</p>
+      {err && (
+        <ErrorFold
+          message="Could not load the NFT collections — the public RPC is busy right now. The rest of the page still works; retry in a moment."
+          raw={err}
+        />
+      )}
+      {cards.length > 0 && (
+        <div className="nft-grid">
+          {cards.map((c) => (
+            <NftCard key={c.info.address} data={c} wallet={wallet} recordTx={recordTx} onMinted={patchMinted} />
+          ))}
+        </div>
+      )}
+      {loading && cards.length === 0 && <div className="empty-state">Reading collections from the factory…</div>}
+      {!loading && loaded && cards.length === 0 && !err && (
+        <div className="empty-state">No collections listed yet. Be the first to submit one below.</div>
+      )}
+      <SubmitCollection wallet={wallet} recordTx={recordTx} onLaunched={loadAll} />
+    </section>
+  );
+}
+
+function NftCard({ data, wallet, recordTx, onMinted }: {
+  data: CollectionCardData; wallet: WalletState | null; recordTx: (l: string, h: Hex) => void;
+  onMinted: (address: Address, totalMinted: bigint) => void;
+}) {
+  const { info, meta } = data;
+  const [imgBroken, setImgBroken] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cardErr, setCardErr] = useState('');
+  const [justMinted, setJustMinted] = useState('');
+  const soldOut = info.totalMinted >= info.maxSupply;
+  const pct = info.maxSupply > 0n ? Math.min(100, Number((info.totalMinted * 10000n) / info.maxSupply) / 100) : 0;
+  const avatar = avatarFor(info.address, info.name, info.symbol);
+  const image = meta?.image && !imgBroken ? meta.image : undefined;
+  const displayName = meta?.name || info.name;
+
+  const doMint = async () => {
+    if (!wallet) return;
+    setCardErr(''); setJustMinted(''); setBusy(true);
+    try {
+      if (wallet.chainId !== CHAIN_ID) throw new Error(`Wallet is on chain ${wallet.chainId} — switch to GIWA Sepolia (91342) first.`);
+      const calldata = encodeFunctionData({ abi: nftCollectionAbi, functionName: 'mint' });
+      const h = await sendWalletTx({ to: info.address, data: calldata, value: info.mintPrice }, wallet.address);
+      recordTx(`Mint ${info.symbol} NFT`, h);
+      const receipt = await waitReceipt(h);
+      if (receipt.status !== 'success') throw new Error('Mint transaction reverted on-chain.');
+      const total = await loadTotalMinted(info.address).catch(() => info.totalMinted + 1n);
+      onMinted(info.address, total);
+      setJustMinted('Minted! The newest token of this collection is in your wallet.');
+    } catch (e) { setCardErr(e instanceof Error ? e.message.slice(0, 220) : String(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <article className={`nft-card${info.genesis ? ' genesis' : ''}`}>
+      {image ? (
+        <img className="nft-art" src={image} alt={`${displayName} artwork`} loading="lazy" onError={() => setImgBroken(true)} />
+      ) : (
+        <span className="nft-art generated" style={{ background: avatar.background }} aria-label="Generated collection artwork">
+          <span>{avatar.initials}</span>
+        </span>
+      )}
+      <div className="nft-card-body">
+        {info.genesis && <div className="token-card-badges"><span className="proof-badge">Genesis</span></div>}
+        <strong className="token-name" title={displayName}>{displayName}</strong>
+        <span className="token-subline">
+          <span className="gold-text token-symbol">{info.symbol}</span>
+          <span className="muted mono token-addr">{shortAddr(info.address)}</span>
+        </span>
+        {meta?.description && <p className="muted nft-desc">{meta.description}</p>}
+        <span className="muted">by <a href={explorerAddr(info.creator)} target="_blank" rel="noreferrer">{shortAddr(info.creator)}</a> · <a href={explorerAddr(info.address)} target="_blank" rel="noreferrer">contract</a></span>
+        <div className="token-progress">
+          <div className="row-between">
+            <span className="muted">Minted</span>
+            <span className="muted">{info.totalMinted.toString()} / {info.maxSupply.toString()}</span>
+          </div>
+          <div className="meter slim"><div className="fill" style={{ width: `${pct}%` }} /></div>
+          <div className="row-between">
+            <span className="muted">Mint price</span>
+            <strong>{info.mintPrice === 0n ? 'Free' : `${fmtUnits(info.mintPrice, 18)} ETH`}</strong>
+          </div>
+        </div>
+        {cardErr && <p className="err">{cardErr}</p>}
+        {justMinted && <p className="ok-text">{justMinted}</p>}
+        <button className="btn gold" onClick={doMint} disabled={!wallet || soldOut || busy}>
+          {!wallet ? 'Connect wallet to mint' : soldOut ? 'Sold out' : busy ? 'Confirm mint in wallet…' : `Mint 1 ${info.symbol}`}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+/* ---------------- Submit a collection: one wallet signature ---------------- */
+
+function SubmitCollection({ wallet, recordTx, onLaunched }: {
+  wallet: WalletState | null; recordTx: (l: string, h: Hex) => void; onLaunched: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [symbol, setSymbol] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [description, setDescription] = useState('');
+  const [maxSupply, setMaxSupply] = useState('100');
+  const [priceEth, setPriceEth] = useState('0');
+  const [metadataUrl, setMetadataUrl] = useState('');
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const doLaunch = async () => {
+    setErr(''); setDone('');
+    if (!wallet) { setErr('Connect your wallet first.'); return; }
+    if (wallet.chainId !== CHAIN_ID) { setErr(`Wallet is on chain ${wallet.chainId} — switch to GIWA Sepolia (91342) first.`); return; }
+    const cleanName = name.trim();
+    const cleanSymbol = symbol.trim().toUpperCase();
+    if (!cleanName || !cleanSymbol) { setErr('Give your collection a name and a symbol.'); return; }
+    let supply: bigint;
+    try {
+      supply = BigInt(maxSupply.trim());
+      if (supply <= 0n) throw new Error('supply must be positive');
+    } catch { setErr('Max supply must be a positive whole number.'); return; }
+    let price: bigint;
+    try {
+      price = parseEther(priceEth.trim() || '0');
+      if (price < 0n) throw new Error('price must not be negative');
+    } catch { setErr('Mint price must be a valid ETH amount (0 for a free mint).'); return; }
+    const metadataURI = metadataUrl.trim()
+      ? metadataUrl.trim()
+      : buildDataMetadataUri({ name: cleanName, symbol: cleanSymbol, description: description.trim(), image: imageUrl.trim() });
+    setBusy(true);
+    try {
+      const calldata = encodeFunctionData({
+        abi: nftFactoryAbi, functionName: 'createCollection',
+        args: [cleanName, cleanSymbol, metadataURI, supply, price],
+      });
+      const h = await sendWalletTx({ to: NFT_FACTORY, data: calldata }, wallet.address);
+      recordTx(`Launch NFT collection ${cleanSymbol}`, h);
+      const receipt = await waitReceipt(h);
+      if (receipt.status !== 'success') throw new Error('Collection launch transaction reverted on-chain.');
+      setDone(`Collection launched in block ${receipt.blockNumber.toString()} — it is already listed in the grid above.`);
+      onLaunched();
+    } catch (e) { setErr(e instanceof Error ? e.message.slice(0, 240) : String(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="metadata-box nft-form">
+      <div className="row-between">
+        <strong>Submit your collection</strong>
+        <span className="fresh-badge">1 signature</span>
+      </div>
+      <p className="muted">Fill this in, sign once, and the factory deploys your collection and lists it in the grid above automatically. Honest terms: this is testnet, and RantauPad does not review, rank, or curate submissions — anything anyone lists appears here, so always check a collection&apos;s creator address before minting. Unless you paste your own hosted metadata URL, the collection metadata JSON (<code>{'{ name, description, image }'}</code>) is built in your browser and carried as a data URI; the image itself stays at the image URL you provide.</p>
+      <div className="row">
+        <label className="lbl grow">Collection name <input className="input grow" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rantau Sailors" /></label>
+        <label className="lbl">Symbol <input className="input" style={{ width: 100 }} value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="SAIL" /></label>
+        <label className="lbl">Max supply <input className="input" style={{ width: 110 }} value={maxSupply} onChange={(e) => setMaxSupply(e.target.value.replace(/[^0-9]/g, ''))} /></label>
+        <label className="lbl">Mint price (ETH) <input className="input" style={{ width: 110 }} value={priceEth} onChange={(e) => setPriceEth(e.target.value)} placeholder="0" /></label>
+      </div>
+      <div className="row">
+        <label className="lbl grow">Image URL <input className="input grow mono" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…/artwork.png or ipfs://…" /></label>
+        <label className="lbl grow">Description <input className="input grow" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line about this collection" /></label>
+      </div>
+      <div className="row">
+        <label className="lbl grow">Metadata URL (optional — overrides the fields above) <input className="input grow mono" value={metadataUrl} onChange={(e) => setMetadataUrl(e.target.value)} placeholder="https://…/collection.json or ipfs://…" /></label>
+        {imageUrl.trim() && looksLikeUri(imageUrl) && (
+          <div className="image-preview">
+            <img src={normalizeUri(imageUrl)} alt="Collection artwork preview" width={56} height={56} />
+            <span className="muted">Live preview</span>
+          </div>
+        )}
+      </div>
+      {err && <p className="err">{err}</p>}
+      {done && <p className="ok-text">{done}</p>}
+      <div className="row">
+        <button className="btn gold" onClick={doLaunch} disabled={!wallet || busy}>
+          {!wallet ? 'Connect wallet to launch a collection' : busy ? 'Confirm in wallet…' : 'Launch collection'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Wrap ETH <-> WETH ---------------- */
+
+function WrapEth({ wallet, recordTx }: { wallet: WalletState | null; recordTx: (l: string, h: Hex) => void }) {
+  const [ethBal, setEthBal] = useState<bigint | null>(null);
+  const [wethBal, setWethBal] = useState<bigint | null>(null);
+  const [amount, setAmount] = useState('0.01');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState('');
+
+  const loadBalances = useCallback(async () => {
+    if (!wallet) { setEthBal(null); setWethBal(null); return; }
+    try {
+      const [eth, weth] = await Promise.all([
+        publicClient.getBalance({ address: wallet.address }),
+        publicClient.readContract({ address: WETH, abi: wethWrapAbi, functionName: 'balanceOf', args: [wallet.address] }),
+      ]);
+      setEthBal(eth);
+      setWethBal(weth);
+    } catch { /* keep the last values shown */ }
+  }, [wallet]);
+
+  useEffect(() => { loadBalances(); }, [loadBalances]);
+
+  const doWrap = async (mode: 'wrap' | 'unwrap') => {
+    if (!wallet) return;
+    setErr(''); setDone(''); setBusy(mode);
+    try {
+      if (wallet.chainId !== CHAIN_ID) throw new Error(`Wallet is on chain ${wallet.chainId} — switch to GIWA Sepolia (91342) first.`);
+      const value = parseEther(amount.trim() || '0');
+      if (value <= 0n) throw new Error('Enter an amount above zero.');
+      if (mode === 'wrap') {
+        const calldata = encodeFunctionData({ abi: wethWrapAbi, functionName: 'deposit' });
+        const h = await sendWalletTx({ to: WETH, data: calldata, value }, wallet.address);
+        recordTx('Wrap ETH → WETH', h);
+        const receipt = await waitReceipt(h);
+        if (receipt.status !== 'success') throw new Error('Wrap transaction reverted on-chain.');
+        setDone(`Wrapped ${fmtEth(value)} ETH into WETH.`);
+      } else {
+        const calldata = encodeFunctionData({ abi: wethWrapAbi, functionName: 'withdraw', args: [value] });
+        const h = await sendWalletTx({ to: WETH, data: calldata }, wallet.address);
+        recordTx('Unwrap WETH → ETH', h);
+        const receipt = await waitReceipt(h);
+        if (receipt.status !== 'success') throw new Error('Unwrap transaction reverted on-chain.');
+        setDone(`Unwrapped ${fmtEth(value)} WETH back to ETH.`);
+      }
+      loadBalances();
+    } catch (e) { setErr(e instanceof Error ? e.message.slice(0, 220) : String(e)); }
+    setBusy('');
+  };
+
+  return (
+    <section className="card" id="wrap-eth">
+      <h2>Wrap ETH ↔ WETH</h2>
+      <p className="muted">Curve trades on RantauPad settle in WETH, while your wallet holds native ETH for gas. Wrap exactly what you need here — this calls <code>deposit()</code> / <code>withdraw()</code> on the canonical WETH contract (<a href={explorerAddr(WETH)} target="_blank" rel="noreferrer">{shortAddr(WETH)}</a>) through your wallet. 1 ETH = 1 WETH, always redeemable 1:1.</p>
+      {!wallet && <p className="muted">Connect your wallet to see your ETH and WETH balances and wrap from here.</p>}
+      {wallet && (
+        <>
+          <div className="grid">
+            <KV k="Native ETH" v={ethBal !== null ? `${fmtEth(ethBal)} ETH` : 'loading…'} />
+            <KV k="WETH balance" v={wethBal !== null ? `${fmtEth(wethBal)} WETH` : 'loading…'} />
+          </div>
+          <div className="row">
+            <input className="input" style={{ width: 140 }} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount in ETH" />
+            <span className="muted">ETH</span>
+            <button className="btn gold" onClick={() => doWrap('wrap')} disabled={busy !== ''}>{busy === 'wrap' ? 'Confirm in wallet…' : 'Wrap → WETH'}</button>
+            <button className="btn ghost" onClick={() => doWrap('unwrap')} disabled={busy !== ''}>{busy === 'unwrap' ? 'Confirm in wallet…' : 'Unwrap → ETH'}</button>
+            <button className="btn ghost" onClick={loadBalances}>Refresh balances</button>
+          </div>
+        </>
+      )}
+      {err && <p className="err">{err}</p>}
+      {done && <p className="ok-text">{done}</p>}
     </section>
   );
 }
