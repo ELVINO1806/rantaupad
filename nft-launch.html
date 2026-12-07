@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RantauPad NFT Launch Helper — Rantau Sailors</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#0b1220; color:#e8eef7; margin:0; padding:24px; }
+  .card { max-width:640px; margin:0 auto; background:#111a2e; border:1px solid #22345c; border-radius:14px; padding:22px; }
+  h1 { font-size:20px; margin:0 0 4px; } .sub { color:#9db2d5; font-size:13px; margin-bottom:16px; }
+  button { background:#f5b301; color:#1a1405; border:0; border-radius:10px; padding:12px 16px; font-size:15px; font-weight:700; cursor:pointer; width:100%; margin:8px 0; }
+  button:disabled { background:#3a4358; color:#8b96ab; cursor:not-allowed; }
+  .step { border-top:1px solid #22345c; padding-top:14px; margin-top:14px; }
+  .mono { font-family: ui-monospace, monospace; font-size:12px; word-break:break-all; color:#cfe0ff; }
+  .ok { color:#5fd97a; } .warn { color:#ffb84d; } .err { color:#ff7a7a; }
+  a { color:#7ab5ff; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>RantauPad NFT Launch Helper</h1>
+  <div class="sub">One-time page to launch the genesis collection <b>Rantau Sailors (SAIL)</b> from the RantauFactory on GIWA Sepolia (chainId 91342). Testnet only, no real money.</div>
+
+  <div class="step">
+    <b>Step 0 — Connect wallet</b>
+    <button id="btnConnect">Connect OKX Wallet</button>
+    <div id="account" class="mono">Not connected.</div>
+  </div>
+
+  <div class="step">
+    <b>Step 1 — Create the Rantau Sailors collection</b>
+    <div class="mono">Factory: 0x4046724c0203D80b6038A41681ed15F6D5601797<br>
+    Name: Rantau Sailors · Symbol: SAIL · Max supply: 1000 · Mint price: 0<br>
+    Metadata: https://elvino1806.github.io/rantaupad/metadata/sailors.json</div>
+    <button id="btnCreate" disabled>Create collection</button>
+    <div id="createStatus" class="mono"></div>
+    <div id="collectionAddr" class="mono"></div>
+  </div>
+
+  <div class="step">
+    <b>Step 2 — Mint SAIL #1</b>
+    <button id="btnMint" disabled>Mint SAIL #1 (free)</button>
+    <div id="mintStatus" class="mono"></div>
+  </div>
+</div>
+
+<script>
+const FACTORY = '0x4046724c0203D80b6038A41681ed15F6D5601797';
+const CREATE_CALLDATA = '0x7ad3e1cf00000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000012000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e52616e746175205361696c6f727300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000045341494c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003c68747470733a2f2f656c76696e6f313830362e6769746875622e696f2f72616e7461757061642f6d657461646174612f7361696c6f72732e6a736f6e00000000';
+const GET_COLLECTIONS = '0x46e63586';
+const MINT_CALLDATA = '0x1249c58b';
+const TOTAL_MINTED = '0xa2309ff8';
+const CHAIN_ID_HEX = '0x164CE'; // 91342
+const EXPLORER = 'https://sepolia-explorer.giwa.io';
+
+let account = null;
+let collection = null;
+
+const $ = id => document.getElementById(id);
+function txLink(hash){ return '<a href="' + EXPLORER + '/tx/' + hash + '" target="_blank" rel="noreferrer">' + hash + '</a>'; }
+
+async function ensureChain(){
+  const current = await ethereum.request({ method:'eth_chainId' });
+  if (current === CHAIN_ID_HEX) return;
+  try {
+    await ethereum.request({ method:'wallet_switchEthereumChain', params:[{ chainId: CHAIN_ID_HEX }] });
+  } catch(e) {
+    await ethereum.request({ method:'wallet_addEthereumChain', params:[{
+      chainId: CHAIN_ID_HEX, chainName:'GIWA Sepolia',
+      rpcUrls:['https://sepolia-rpc.giwa.io'],
+      blockExplorerUrls:[EXPLORER],
+      nativeCurrency:{ name:'ETH', symbol:'ETH', decimals:18 }
+    }]});
+  }
+}
+
+async function call(to, data){
+  return await ethereum.request({ method:'eth_call', params:[{ to, data }, 'latest'] });
+}
+
+function decodeCollections(hex){
+  const body = hex.slice(2);
+  const len = parseInt(body.slice(64,128), 16);
+  const out = [];
+  for (let i=0;i<len;i++){
+    const word = body.slice(128 + i*64, 128 + (i+1)*64);
+    out.push('0x' + word.slice(24));
+  }
+  return out;
+}
+
+async function refreshCollection(){
+  const res = await call(FACTORY, GET_COLLECTIONS);
+  const list = decodeCollections(res);
+  if (list.length > 0){
+    collection = list[list.length - 1];
+    $('collectionAddr').innerHTML = '<span class="ok">Collection live:</span> ' + collection;
+    $('btnCreate').disabled = true;
+    $('btnCreate').textContent = 'Collection already created';
+    $('btnMint').disabled = !account;
+    return true;
+  }
+  return false;
+}
+
+async function waitReceipt(hash, statusEl){
+  for (let i=0;i<45;i++){
+    const r = await ethereum.request({ method:'eth_getTransactionReceipt', params:[hash] });
+    if (r) {
+      if (r.status === '0x1'){ statusEl.innerHTML += ' <span class="ok">Confirmed on-chain.</span>'; return true; }
+      statusEl.innerHTML += ' <span class="err">Transaction reverted.</span>'; return false;
+    }
+    await new Promise(res => setTimeout(res, 4000));
+  }
+  statusEl.innerHTML += ' <span class="warn">Still pending after 3 minutes — check the explorer link.</span>';
+  return false;
+}
+
+$('btnConnect').onclick = async () => {
+  try {
+    if (!window.ethereum) { $('account').innerHTML = '<span class="err">No wallet provider found in this browser.</span>'; return; }
+    const accounts = await ethereum.request({ method:'eth_requestAccounts' });
+    account = accounts[0];
+    await ensureChain();
+    $('account').innerHTML = 'Connected: ' + account + ' · GIWA Sepolia (91342)';
+    const exists = await refreshCollection();
+    if (!exists) $('btnCreate').disabled = false;
+    if (collection) $('btnMint').disabled = false;
+  } catch(e){ $('account').innerHTML = '<span class="err">' + (e.message || e) + '</span>'; }
+};
+
+$('btnCreate').onclick = async () => {
+  const st = $('createStatus');
+  try {
+    $('btnCreate').disabled = true;
+    st.textContent = 'Waiting for OKX confirmation…';
+    const hash = await ethereum.request({ method:'eth_sendTransaction', params:[{ from: account, to: FACTORY, data: CREATE_CALLDATA, value: '0x0' }] });
+    st.innerHTML = 'Sent: ' + txLink(hash) + ' — waiting for confirmation…';
+    const ok = await waitReceipt(hash, st);
+    if (ok) await refreshCollection();
+    else $('btnCreate').disabled = false;
+  } catch(e){
+    st.innerHTML = '<span class="err">' + (e.message || e) + '</span>';
+    $('btnCreate').disabled = false;
+  }
+};
+
+$('btnMint').onclick = async () => {
+  const st = $('mintStatus');
+  try {
+    $('btnMint').disabled = true;
+    st.textContent = 'Waiting for OKX confirmation…';
+    const hash = await ethereum.request({ method:'eth_sendTransaction', params:[{ from: account, to: collection, data: MINT_CALLDATA, value: '0x0' }] });
+    st.innerHTML = 'Sent: ' + txLink(hash) + ' — waiting for confirmation…';
+    const ok = await waitReceipt(hash, st);
+    if (ok) {
+      const res = await call(collection, TOTAL_MINTED);
+      const n = parseInt(res.slice(2), 16);
+      st.innerHTML += ' <span class="ok">Total minted now: ' + n + '</span>';
+    } else $('btnMint').disabled = false;
+  } catch(e){
+    st.innerHTML = '<span class="err">' + (e.message || e) + '</span>';
+    $('btnMint').disabled = false;
+  }
+};
+</script>
+</body>
+</html>
